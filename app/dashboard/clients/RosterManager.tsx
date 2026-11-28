@@ -14,6 +14,7 @@ import {
   type RosterView,
 } from '@/lib/portal/roster-view'
 import { parseNotionPageId } from '@/lib/portal/notion-id'
+import { formatRatingAverage } from '@/lib/portal/rating'
 import type { ClientKind, PlanSize } from '@/lib/portal/types'
 
 export interface RosterClient {
@@ -35,6 +36,7 @@ export interface RosterClient {
   renewalLabel: string
   appointments: { id: number; type: string; label: string; status: string }[]
   portalUrl: string | null
+  rating: { latestStars: number; average: number; count: number } | null
 }
 
 export interface ReviewItem {
@@ -211,6 +213,11 @@ export default function RosterManager({
                         )}
                         {client.company && <p className="text-sm text-brand-muted">{client.company}</p>}
                         {client.notionClientId && <p className="text-sm text-brand-muted">Notion client linked</p>}
+                        <p className="text-sm text-brand-muted">
+                          {client.rating
+                            ? `Latest ${client.rating.latestStars}/5 · average ${formatRatingAverage(client.rating.average)}`
+                            : 'No rating yet'}
+                        </p>
                       </div>
                       <div className="text-sm sm:text-right">
                         {plan && (

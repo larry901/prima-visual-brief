@@ -145,6 +145,92 @@
   cursor: pointer;
 }
 .portal-btn:disabled { opacity: 0.55; cursor: wait; }
+.portal-rating-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+.portal-rating-dialog {
+  position: relative;
+  width: min(100%, 420px);
+  max-height: min(90dvh, 640px);
+  overflow: auto;
+  background: #111111;
+  color: #ffffff;
+  border: 1px solid var(--portal-accent);
+  padding: 22px 20px 12px;
+}
+.portal-rating-dialog h2 { margin: 0 0 8px; padding-right: 36px; }
+.portal-rating-dialog h2.portal-rating-thanks {
+  font-size: 1.2rem;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  margin: 0 36px 16px 0;
+}
+.portal-rating-dialog .portal-lede { margin: 0 0 16px; }
+.portal-rating-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.portal-rating-close:disabled { opacity: 0.45; cursor: wait; }
+.portal-rating-stars {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.portal-rating-stars button {
+  flex: 1;
+  min-width: 44px;
+  min-height: 48px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.portal-rating-stars button.is-on {
+  color: #ffffff;
+  border-color: var(--portal-accent);
+  background: rgba(var(--portal-accent-rgb), 0.45);
+}
+.portal-rating-stars button:focus-visible,
+.portal-rating-close:focus-visible,
+.portal-rating-dialog .portal-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+.portal-rating-note {
+  min-height: 88px;
+  resize: vertical;
+  margin-top: 6px;
+}
+.portal-rating-dialog .portal-label { display: block; }
+.portal-rating-submit { margin-top: 16px; }
+.portal-rating-later {
+  display: block;
+  width: 100%;
+  text-align: center;
+  min-height: 48px;
+}
+@media (min-width: 640px) {
+  .portal-rating-backdrop { align-items: center; }
+}
 .portal-btn-link { margin-top: 16px; }
 .portal-text-btn, .portal-text-link {
   background: none;

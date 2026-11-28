@@ -11,7 +11,7 @@ A full-stack Next.js 14 web application for collecting pre-shoot creative briefs
 - Password-protected dashboard to view all submitted briefs
 - Signed session cookie for the staff dashboard (no third-party auth library)
 - Mobile-first responsive design with a luxury real estate aesthetic
-- Client portal at `/portal` for retainer clients: plan, shoots left, next-shoot countdown, one Frame.io link, video edit progress from Notion, and an embedded Acuity scheduler
+- Client portal at `/portal` for retainer clients: plan, shoots left, next-shoot countdown, one Frame.io link, video edit progress from Notion, an embedded Acuity scheduler, and an occasional private rating prompt
 - Passwordless email sign-in for roster emails, and a bearer-token endpoint that records Acuity notification emails
 - Staff hub at `/hub` for two people: leads, follow-ups, Notion edits, roster health, and KPIs. It does not message clients.
 
@@ -52,6 +52,7 @@ cp .env.local.example .env.local
 | `PORTAL_DEMO_SEED` | No | Set to `true` locally or on a preview deployment to load fictional `@example.com` clients and to show their sign-in links on screen. Leave unset in production. |
 | `NOTION_TOKEN` | No | Read-only internal integration token for the Prima Visual Edit database. When set, a linked client sees Video progress on `/portal`, and Clients can pick a Notion page. When unset, or if Notion errors, that section is hidden. |
 | `BLOB_READ_WRITE_TOKEN` | For reference photos | Read-write token for a **public** Vercel Blob store. Clients attach screenshots to each video's script. When unset, the rest of the brief still submits. Do not commit the token. |
+| `GOOGLE_REVIEW_URL` | No | Public Google review link. After a client sends a portal rating, the thank-you step shows **Leave us a Google review** for every star rating until they open that link once. When unset, or when the value is not an http(s) URL, the button is skipped and private ratings are still saved. Do not commit a real review URL. |
 
 ### Setting up Neon Postgres
 
@@ -113,6 +114,7 @@ npm start
    - `EMAIL_API_KEY`
    - `DASHBOARD_PASSWORD`
    - `NOTION_TOKEN` (optional; leave unset until the integration is ready)
+   - `GOOGLE_REVIEW_URL` (optional; leave unset until the public review link exists)
 5. Deploy
 
 ### Reference photos (Vercel Blob)
@@ -147,7 +149,19 @@ Acuity is on the Standard plan, so the app does not call the Acuity API. The bri
 
 The cycle rules below apply to subscription clients only.
 
-There are no reminder emails or texts. Crystal keeps doing those.
+There are no reminder emails or texts. Crystal keeps doing those. The rating prompt does not email or text anyone either.
+
+### Ratings
+
+A signed-in client sees a small **How are we doing?** prompt after a new upcoming shoot they have not been asked about. Stars are 1 to 5, and the note is optional. **Not now**, the close control, Escape, and a click outside the card all count as being asked. Sending a rating does too. The prompt then stays hidden for three calendar months, even if another shoot is booked sooner.
+
+Acuity does not send the browser back to this app. The scheduler sits in the portal (or a new tab), and the shoot row is created when the notification email is posted to `/api/ingest/acuity`. The portal decides from that row: an upcoming appointment that is not cancelled, not a discovery call, and not waiting in **Needs review**, created after `last_prompted_at` (any such shoot if they have never been asked). It checks on each visit, again when the tab becomes visible, and about every 20 seconds while the page is open, so a booking can prompt once ingest lands without a refresh.
+
+The first visit after this ships can ask a client who already has an upcoming shoot, because that shoot has not been asked about yet. A client with nothing upcoming is not asked until a new shoot is ingested.
+
+Until `google_review_clicked_at` is set, the thank-you step includes **Leave us a Google review**. The button is shown at every star rating. Google forbids hiding it based on the score, and a Google account can only hold one review, so after the client opens the link the button is not shown again. Later prompts, still at most every three months and still only after a new shoot, collect the private stars and note. Set `GOOGLE_REVIEW_URL` to that public link. Leave it unset until the link exists.
+
+Staff see each client's latest rating and average on **Clients**, plus the overall average and a newest-first list with notes. That page stays behind the dashboard password.
 
 ### Cycle rules
 
@@ -157,7 +171,7 @@ Only appointment types in the dashboard list **Shoots that count** use up a shoo
 
 ### Storage
 
-The portal uses the Neon database the brief form already uses (`POSTGRES_URL`). New tables (`clients`, `client_emails`, `appointments`, `magic_links`, `portal_sessions`, `portal_settings`, `client_portal_links`, `portal_link_attempts`, `video_stage_memory`) are created on the first portal, roster, or ingest request, and `clients.notion_client_id` is added the same way. Hub tables (`leads`, `lead_stage_events`, `lead_touches`, `hub_plan_prices`, `hub_client_prices`, `hub_magic_links`, `hub_sessions`, `hub_code_attempts`) are created the same way, on the first hub sign-in request or the first discovery-call or website-lead ingest. `hub_magic_links` gains `code_hash`, `code_salt`, `code_attempts`, and `code_used_at` with `ADD COLUMN IF NOT EXISTS` on that same request. Existing link rows stay valid; those columns start empty. The raw sign-in code is not stored. `briefs.notion_edit_page_id` and `briefs.notion_edit_link` are added with `ADD COLUMN IF NOT EXISTS` the first time briefs are read. Existing brief rows stay as they are; the new columns start empty. `client_emails` only stores addresses beyond the primary, so existing clients are unchanged. No second database, no manual migration, and no paid plan.
+The portal uses the Neon database the brief form already uses (`POSTGRES_URL`). New tables (`clients`, `client_emails`, `appointments`, `magic_links`, `portal_sessions`, `portal_settings`, `client_portal_links`, `portal_link_attempts`, `video_stage_memory`, `client_ratings`) are created on the first portal, roster, or ingest request, and `clients.notion_client_id`, `clients.last_prompted_at`, and `clients.google_review_clicked_at` are added the same way. `client_ratings` stores the client id, stars, note, `created_at`, and whether that rating's Google link was opened. Hub tables (`leads`, `lead_stage_events`, `lead_touches`, `hub_plan_prices`, `hub_client_prices`, `hub_magic_links`, `hub_sessions`, `hub_code_attempts`) are created the same way, on the first hub sign-in request or the first discovery-call or website-lead ingest. `hub_magic_links` gains `code_hash`, `code_salt`, `code_attempts`, and `code_used_at` with `ADD COLUMN IF NOT EXISTS` on that same request. Existing link rows stay valid; those columns start empty. The raw sign-in code is not stored. `briefs.notion_edit_page_id` and `briefs.notion_edit_link` are added with `ADD COLUMN IF NOT EXISTS` the first time briefs are read. Existing brief rows stay as they are; the new columns start empty. `client_emails` only stores addresses beyond the primary, so existing clients are unchanged. No second database, no manual migration, and no paid plan.
 
 Do not run `npm run seed:portal` against production. After deploy, set the hub env vars, sign in at `/hub` once (or send one discovery-call POST). That first request runs `CREATE TABLE IF NOT EXISTS`. It does not rewrite portal rows. A preview that shares the production `POSTGRES_URL` creates those tables in production on that first authenticated request. That is the migration. It is idempotent.
 
