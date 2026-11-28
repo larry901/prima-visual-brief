@@ -1,5 +1,6 @@
 import { portalBriefCards } from '@/lib/brief-service'
 import { loadVideoProgress } from '@/lib/portal/notion-edits'
+import { clientShouldSeeRatingPrompt } from '@/lib/portal/rating'
 import { ensureDemoSeed } from '@/lib/portal/seed'
 import { readPortalClient } from '@/lib/portal/session'
 import { getPortalStore } from '@/lib/portal/store'
@@ -36,12 +37,13 @@ export default async function PortalPage({
         />
       )
     }
-    const [view, briefs, videos] = await Promise.all([
+    const [view, briefs, videos, askForRating] = await Promise.all([
       loadPortalView(store, client),
       portalBriefCards(store, client),
       loadVideoProgress(store, client).catch(() => null as VideoProgressItem[] | null),
+      clientShouldSeeRatingPrompt(store, client.id).catch(() => false),
     ])
-    return <PortalHome view={view} briefs={briefs} videos={videos} />
+    return <PortalHome view={view} briefs={briefs} videos={videos} askForRating={askForRating} />
   } catch (error) {
     console.error('Portal failed to load:', error)
     return (

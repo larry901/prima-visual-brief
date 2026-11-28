@@ -95,5 +95,11 @@ export function createFileStore(filePath: string): PortalStore {
     createBriefRecord: (row) => run((store) => store.createBriefRecord(row)),
     updateBriefRecord: (id, patch) => run((store) => store.updateBriefRecord(id, patch)),
     setBriefNotionLink: (id, pageId, source) => run((store) => store.setBriefNotionLink(id, pageId, source)),
+    getRatingState: (clientId) => run((store) => store.getRatingState(clientId)),
+    markRatingPrompted: (clientId, atIso) => run((store) => store.markRatingPrompted(clientId, atIso)),
+    insertClientRating: (input) => run((store) => store.insertClientRating(input)),
+    markGoogleReviewClicked: (clientId, ratingId, atIso) =>
+      run((store) => store.markGoogleReviewClicked(clientId, ratingId, atIso)),
+    listClientRatings: () => run((store) => store.listClientRatings()),
   }
 }

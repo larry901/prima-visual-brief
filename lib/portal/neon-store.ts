@@ -29,10 +29,14 @@ import type {
   ClientInput,
   ClientKind,
   ClientRecord,
+  ClientRatingRecord,
+  ClientRatingState,
   NewAppointment,
+  NewClientRating,
   PersonalLinkRow,
   PortalStore,
 } from './types'
+import { emptyRatingState } from './rating'
 
 function sqlClient() {
   const url = process.env.POSTGRES_URL
@@ -52,6 +56,12 @@ function asIso(value: unknown): string {
   if (value instanceof Date) return value.toISOString()
   const parsed = new Date(String(value))
   return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString()
+}
+
+function asIsoOrNull(value: unknown): string | null {
+  if (value == null || value === '') return null
+  const iso = asIso(value)
+  return Number.isNaN(new Date(iso).getTime()) ? null : iso
 }
 
 function asBool(value: unknown): boolean {
@@ -124,6 +134,7 @@ interface AppointmentRow {
   raw_subject: string | null
   needs_review: boolean
   review_reason: string | null
+  created_at?: string | Date | null
 }
 
 interface PersonalLinkSqlRow {
@@ -158,6 +169,26 @@ function mapClient(row: ClientRow, additionalEmails: string[] = []): ClientRecor
   }
 }
 
+interface RatingSqlRow {
+  id: number
+  client_id: number
+  stars: number
+  note: string | null
+  google_review_clicked: boolean
+  created_at: string | Date
+}
+
+function mapRating(row: RatingSqlRow): ClientRatingRecord {
+  return {
+    id: Number(row.id),
+    clientId: Number(row.client_id),
+    stars: Number(row.stars),
+    note: row.note ?? '',
+    googleReviewClicked: asBool(row.google_review_clicked),
+    createdAt: asIso(row.created_at),
+  }
+}
+
 function mapAppointment(row: AppointmentRow): AppointmentRecord {
   return {
     id: Number(row.id),
@@ -172,6 +203,7 @@ function mapAppointment(row: AppointmentRow): AppointmentRecord {
     rawSubject: row.raw_subject,
     needsReview: asBool(row.needs_review),
     reviewReason: row.review_reason,
+    createdAt: row.created_at == null ? undefined : asIso(row.created_at),
   }
 }
 
@@ -393,6 +425,24 @@ export function createNeonStore(): PortalStore {
         ),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
+    `
+    // Private client ratings. Asked at most every three months. Dismissals set
+    // last_prompted_at and do not insert a rating. The portal never emails these.
+    await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS last_prompted_at TIMESTAMPTZ`
+    await sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS google_review_clicked_at TIMESTAMPTZ`
+    await sql`
+      CREATE TABLE IF NOT EXISTS client_ratings (
+        id SERIAL PRIMARY KEY,
+        client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+        stars INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
+        note TEXT NOT NULL DEFAULT '',
+        google_review_clicked BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `
+    await sql`
+      CREATE INDEX IF NOT EXISTS client_ratings_client_created_idx
+      ON client_ratings (client_id, created_at DESC)
     `
   }
 
@@ -982,6 +1032,96 @@ export function createNeonStore(): PortalStore {
             WHERE video_stage_memory.stage IS DISTINCT FROM EXCLUDED.stage
         `
       }
+    },
+
+    async getRatingState(clientId): Promise<ClientRatingState> {
+      await ensureReady()
+      const sql = sqlClient()
+      const rows = await sql`
+        SELECT last_prompted_at, google_review_clicked_at
+        FROM clients
+        WHERE id = ${clientId}
+        LIMIT 1
+      `
+      const row = rows[0] as { last_prompted_at: unknown; google_review_clicked_at: unknown } | undefined
+      if (!row) return emptyRatingState(clientId)
+      return {
+        clientId,
+        lastPromptedAt: asIsoOrNull(row.last_prompted_at),
+        googleReviewClickedAt: asIsoOrNull(row.google_review_clicked_at),
+      }
+    },
+
+    async markRatingPrompted(clientId, atIso) {
+      await ensureReady()
+      const sql = sqlClient()
+      const rows = await sql`
+        UPDATE clients
+        SET last_prompted_at = CAST(${atIso} AS timestamptz)
+        WHERE id = ${clientId}
+        RETURNING id
+      `
+      if (!rows[0]) throw new Error('Client not found')
+    },
+
+    async insertClientRating(input: NewClientRating): Promise<ClientRatingRecord> {
+      await ensureReady()
+      const sql = sqlClient()
+      const rows = await sql`
+        WITH inserted AS (
+          INSERT INTO client_ratings (client_id, stars, note, google_review_clicked, created_at)
+          VALUES (
+            ${input.clientId},
+            ${input.stars},
+            ${input.note},
+            FALSE,
+            CAST(${input.createdAt} AS timestamptz)
+          )
+          RETURNING id, client_id, stars, note, google_review_clicked, created_at
+        ), prompted AS (
+          UPDATE clients
+          SET last_prompted_at = CAST(${input.createdAt} AS timestamptz)
+          WHERE id = ${input.clientId}
+          RETURNING id
+        )
+        SELECT inserted.* FROM inserted
+      `
+      const row = rows[0] as RatingSqlRow | undefined
+      if (!row) throw new Error('Client not found')
+      return mapRating(row)
+    },
+
+    async markGoogleReviewClicked(clientId, ratingId, atIso) {
+      await ensureReady()
+      const sql = sqlClient()
+      const rows = await sql`
+        WITH updated AS (
+          UPDATE client_ratings
+          SET google_review_clicked = TRUE
+          WHERE id = ${ratingId} AND client_id = ${clientId}
+          RETURNING id
+        )
+        UPDATE clients
+        SET google_review_clicked_at = COALESCE(
+          google_review_clicked_at,
+          CAST(${atIso} AS timestamptz)
+        )
+        WHERE id = ${clientId}
+          AND EXISTS (SELECT 1 FROM updated)
+        RETURNING id
+      `
+      return rows.length > 0
+    },
+
+    async listClientRatings() {
+      await ensureReady()
+      const sql = sqlClient()
+      const rows = await sql`
+        SELECT id, client_id, stars, note, google_review_clicked, created_at
+        FROM client_ratings
+        ORDER BY created_at DESC, id DESC
+      `
+      return (rows as RatingSqlRow[]).map(mapRating)
     },
 
     async findBriefShootDates(name, email) {

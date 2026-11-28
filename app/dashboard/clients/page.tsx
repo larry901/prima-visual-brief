@@ -6,10 +6,12 @@ import LogoutButton from '@/app/dashboard/LogoutButton'
 import { formatShootInstant } from '@/lib/portal/cycle'
 import { originFromHeaders } from '@/lib/portal/origin'
 import { personalLinkUrl, personalLinksForClients } from '@/lib/portal/personal-link'
+import { summarizeRatings } from '@/lib/portal/rating'
 import { demoSeedEnabled, ensureDemoSeed } from '@/lib/portal/seed'
 import { getPortalStore } from '@/lib/portal/store'
 import { parseRosterView } from '@/lib/portal/roster-view'
 import { loadPortalView } from '@/lib/portal/view'
+import RatingsPanel, { type StaffRating } from './RatingsPanel'
 import RosterManager, { type ReviewItem, type RosterClient } from './RosterManager'
 
 export const dynamic = 'force-dynamic'
@@ -30,6 +32,9 @@ export default async function ClientsPage({
   let clients: RosterClient[] = []
   let reviews: ReviewItem[] = []
   let countedTypes: string[] = []
+  let staffRatings: StaffRating[] = []
+  let ratingAverage: number | null = null
+  let ratingCount = 0
   let loadError: string | null = null
 
   try {
@@ -37,14 +42,27 @@ export default async function ClientsPage({
     await store.ensureReady()
     await ensureDemoSeed(store)
     const roster = await store.listClients()
-    const [types, reviewRows, portalTokens] = await Promise.all([
+    const [types, reviewRows, portalTokens, ratingRows] = await Promise.all([
       store.getCountedTypes(),
       store.listNeedsReview(),
       personalLinksForClients(store, roster.map((client) => client.id)).catch(() => {
         console.error('Personal links could not be loaded')
         return new Map<number, string | null>()
       }),
+      store.listClientRatings(),
     ])
+    const ratingSummary = summarizeRatings(ratingRows)
+    ratingAverage = ratingSummary.average
+    ratingCount = ratingSummary.count
+    const names = new Map(roster.map((client) => [client.id, client.name]))
+    staffRatings = ratingRows.map((rating) => ({
+      id: rating.id,
+      clientName: names.get(rating.clientId) ?? 'Client',
+      stars: rating.stars,
+      note: rating.note,
+      googleReviewClicked: rating.googleReviewClicked,
+      createdAt: rating.createdAt,
+    }))
     countedTypes = types
     const origin = originFromHeaders(headers())
     reviews = reviewRows.map((row) => ({
@@ -86,6 +104,7 @@ export default async function ClientsPage({
         renewalLabel: view.renewalLabel,
         appointments,
         portalUrl: portalLinkFor(origin, portalTokens.get(client.id)),
+        rating: ratingSummary.byClient.get(client.id) ?? null,
       })
     }
   } catch (error) {
@@ -114,13 +133,16 @@ export default async function ClientsPage({
         {loadError ? (
           <div className="card p-8 text-red-700">{loadError}</div>
         ) : (
-          <RosterManager
-            clients={clients}
-            reviews={reviews}
-            countedTypes={countedTypes}
-            demoEnabled={demoSeedEnabled()}
-            rosterView={rosterView}
-          />
+          <>
+            <RatingsPanel average={ratingAverage} count={ratingCount} ratings={staffRatings} />
+            <RosterManager
+              clients={clients}
+              reviews={reviews}
+              countedTypes={countedTypes}
+              demoEnabled={demoSeedEnabled()}
+              rosterView={rosterView}
+            />
+          </>
         )}
       </div>
     </div>

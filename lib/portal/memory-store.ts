@@ -11,11 +11,15 @@ import type {
   AppointmentPatch,
   AppointmentRecord,
   ClientInput,
+  ClientRatingRecord,
+  ClientRatingState,
   ClientRecord,
   NewAppointment,
+  NewClientRating,
   PersonalLinkRow,
   PortalStore,
 } from './types'
+import { emptyRatingState } from './rating'
 
 interface MagicLinkRow {
   id: number
@@ -37,6 +41,12 @@ interface PersonalAttemptRow {
   createdAt: string
 }
 
+interface RatingStateRow {
+  clientId: number
+  lastPromptedAt: string | null
+  googleReviewClickedAt: string | null
+}
+
 export interface MemoryData {
   clients: ClientRecord[]
   appointments: AppointmentRecord[]
@@ -48,7 +58,9 @@ export interface MemoryData {
   briefShootDates: { name: string; email: string; shootDate: string }[]
   briefs: BriefRow[]
   videoStages: { pageId: string; stage: ClientStage }[]
-  seq: { client: number; appointment: number; magic: number; brief: number }
+  ratings: ClientRatingRecord[]
+  ratingState: RatingStateRow[]
+  seq: { client: number; appointment: number; magic: number; brief: number; rating: number }
 }
 
 export function emptyMemoryData(): MemoryData {
@@ -63,7 +75,9 @@ export function emptyMemoryData(): MemoryData {
     briefShootDates: [],
     briefs: [],
     videoStages: [],
-    seq: { client: 1, appointment: 1, magic: 1, brief: 1 },
+    ratings: [],
+    ratingState: [],
+    seq: { client: 1, appointment: 1, magic: 1, brief: 1, rating: 1 },
   }
 }
 
@@ -107,6 +121,9 @@ export class MemoryStore implements PortalStore {
     if (!this.data.seq.brief) this.data.seq.brief = 1
     if (!Array.isArray(this.data.personalLinks)) this.data.personalLinks = []
     if (!Array.isArray(this.data.personalAttempts)) this.data.personalAttempts = []
+    if (!Array.isArray(this.data.ratings)) this.data.ratings = []
+    if (!Array.isArray(this.data.ratingState)) this.data.ratingState = []
+    if (!this.data.seq.rating) this.data.seq.rating = 1
   }
 
   async ensureReady(): Promise<void> {}
@@ -184,6 +201,8 @@ export class MemoryStore implements PortalStore {
     this.data.magicLinks = this.data.magicLinks.filter((link) => link.clientId !== id)
     this.data.sessions = this.data.sessions.filter((session) => session.clientId !== id)
     this.data.personalLinks = this.data.personalLinks.filter((link) => link.clientId !== id)
+    this.data.ratings = this.data.ratings.filter((rating) => rating.clientId !== id)
+    this.data.ratingState = this.data.ratingState.filter((state) => state.clientId !== id)
     this.data.clients = this.data.clients.filter((row) => row.id !== id)
   }
 
@@ -231,7 +250,11 @@ export class MemoryStore implements PortalStore {
   }
 
   async insertAppointment(row: NewAppointment): Promise<AppointmentRecord> {
-    const appointment: AppointmentRecord = { id: this.data.seq.appointment++, ...row }
+    const appointment: AppointmentRecord = {
+      id: this.data.seq.appointment++,
+      ...row,
+      createdAt: new Date().toISOString(),
+    }
     this.data.appointments.push(appointment)
     return appointment
   }
@@ -490,6 +513,64 @@ export class MemoryStore implements PortalStore {
     brief.edited_by_client = true
     brief.updated_at = patch.updated_at
     return brief
+  }
+
+  async getRatingState(clientId: number): Promise<ClientRatingState> {
+    const row = this.data.ratingState.find((state) => state.clientId === clientId)
+    if (!row) return emptyRatingState(clientId)
+    return {
+      clientId,
+      lastPromptedAt: row.lastPromptedAt,
+      googleReviewClickedAt: row.googleReviewClickedAt,
+    }
+  }
+
+  async markRatingPrompted(clientId: number, atIso: string): Promise<void> {
+    const client = await this.getClient(clientId)
+    if (!client) throw new Error('Client not found')
+    const state = this.ratingStateFor(clientId)
+    state.lastPromptedAt = atIso
+  }
+
+  async insertClientRating(input: NewClientRating): Promise<ClientRatingRecord> {
+    const client = await this.getClient(input.clientId)
+    if (!client) throw new Error('Client not found')
+    const rating: ClientRatingRecord = {
+      id: this.data.seq.rating++,
+      clientId: input.clientId,
+      stars: input.stars,
+      note: input.note,
+      googleReviewClicked: false,
+      createdAt: input.createdAt,
+    }
+    this.data.ratings.push(rating)
+    const state = this.ratingStateFor(input.clientId)
+    state.lastPromptedAt = input.createdAt
+    return rating
+  }
+
+  async markGoogleReviewClicked(clientId: number, ratingId: number, atIso: string): Promise<boolean> {
+    const rating = this.data.ratings.find((row) => row.id === ratingId && row.clientId === clientId)
+    if (!rating) return false
+    rating.googleReviewClicked = true
+    const state = this.ratingStateFor(clientId)
+    if (!state.googleReviewClickedAt) state.googleReviewClickedAt = atIso
+    return true
+  }
+
+  async listClientRatings(): Promise<ClientRatingRecord[]> {
+    return [...this.data.ratings].sort((a, b) => {
+      const byTime = b.createdAt.localeCompare(a.createdAt)
+      return byTime === 0 ? b.id - a.id : byTime
+    })
+  }
+
+  private ratingStateFor(clientId: number): RatingStateRow {
+    const existing = this.data.ratingState.find((state) => state.clientId === clientId)
+    if (existing) return existing
+    const created: RatingStateRow = { clientId, lastPromptedAt: null, googleReviewClickedAt: null }
+    this.data.ratingState.push(created)
+    return created
   }
 
   async setBriefNotionLink(id: number, pageId: string | null, source: 'auto' | 'manual'): Promise<BriefRow> {

@@ -1,4 +1,5 @@
 import Countdown from './Countdown'
+import RatingPrompt from './RatingPrompt'
 import SignOutButton from './SignOutButton'
 import VideoProgress from './VideoProgress'
 import type { PortalBriefCard } from '@/lib/brief-service'
@@ -9,15 +10,18 @@ export default function PortalHome({
   view,
   briefs,
   videos,
+  askForRating,
 }: {
   view: PortalView
   briefs: PortalBriefCard[]
   videos: VideoProgressItem[] | null
+  askForRating: boolean
 }) {
   const firstName = view.name.split(/\s+/)[0] || view.name
 
   return (
     <main className="portal-shell">
+      <RatingPrompt initiallyOpen={askForRating} />
       <header className="portal-top">
         <p className="portal-wordmark">Prima Visual</p>
         <SignOutButton />

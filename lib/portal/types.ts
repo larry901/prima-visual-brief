@@ -64,6 +64,8 @@ export interface AppointmentRecord {
   rawSubject: string | null
   needsReview: boolean
   reviewReason: string | null
+  /** When the row was stored. Older in-memory rows may omit it. */
+  createdAt?: string
 }
 
 export interface NewAppointment {
@@ -157,4 +159,42 @@ export interface PortalStore extends IngestStore {
    * `manual` sets or clears it and is kept on later automatic passes.
    */
   setBriefNotionLink(id: number, pageId: string | null, source: 'auto' | 'manual'): Promise<BriefRow>
+  getRatingState(clientId: number): Promise<ClientRatingState>
+  /** Remember that this client was asked, including when they dismiss the prompt. */
+  markRatingPrompted(clientId: number, atIso: string): Promise<void>
+  /**
+   * Store one private rating and mark the client as asked at `createdAt`.
+   * Does not send email.
+   */
+  insertClientRating(input: NewClientRating): Promise<ClientRatingRecord>
+  /**
+   * Record that this client opened the Google review link from this rating.
+   * False when the rating is missing or belongs to someone else.
+   * The first tap keeps its timestamp.
+   */
+  markGoogleReviewClicked(clientId: number, ratingId: number, atIso: string): Promise<boolean>
+  /** Newest first. */
+  listClientRatings(): Promise<ClientRatingRecord[]>
+}
+
+export interface ClientRatingState {
+  clientId: number
+  lastPromptedAt: string | null
+  googleReviewClickedAt: string | null
+}
+
+export interface ClientRatingRecord {
+  id: number
+  clientId: number
+  stars: number
+  note: string
+  googleReviewClicked: boolean
+  createdAt: string
+}
+
+export interface NewClientRating {
+  clientId: number
+  stars: number
+  note: string
+  createdAt: string
 }
