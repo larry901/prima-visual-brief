@@ -208,14 +208,11 @@ export default function RatingPrompt({ initiallyOpen }: { initiallyOpen: boolean
         ) : (
           <div>
             <p className="portal-kicker">Prima Visual</p>
-            <h2 id={titleId}>Thank you</h2>
-            {googleReviewUrl ? (
-              <p className="portal-lede">
-                A Google review is optional, and it is there for any rating.
-              </p>
-            ) : (
-              <p className="portal-lede">This stays with the Prima Visual team.</p>
-            )}
+            <h2 id={titleId} className="portal-rating-thanks">
+              {googleReviewUrl
+                ? 'Thanks so much! If you have a minute, a quick Google review really helps us out.'
+                : 'Thanks so much! Your feedback goes straight to our team.'}
+            </h2>
             {googleOpened ? <p className="portal-muted">Opened in a new tab.</p> : null}
             {googleReviewUrl ? (
               <button type="button" className="portal-btn portal-rating-submit" disabled={busy} onClick={() => void openGoogle()}>

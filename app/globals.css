@@ -167,6 +167,12 @@
   padding: 22px 20px 12px;
 }
 .portal-rating-dialog h2 { margin: 0 0 8px; padding-right: 36px; }
+.portal-rating-dialog h2.portal-rating-thanks {
+  font-size: 1.2rem;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  margin: 0 36px 16px 0;
+}
 .portal-rating-dialog .portal-lede { margin: 0 0 16px; }
 .portal-rating-close {
   position: absolute;
