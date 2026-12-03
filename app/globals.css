@@ -1034,4 +1034,59 @@ body:has(.hub-root) {
   border: 0;
 }
 .wrapped-copy-video { justify-content: center; }
-.wrapped-copy-cta { justify-content: flex-end; }
+.wrapped-copy-result { justify-content: flex-end; }
+.wrapped-result-line {
+  margin: 12px 0 0;
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+  font-size: clamp(2.6rem, 10vw, 4.4rem);
+}
+.wrapped-copy-share {
+  justify-content: space-between;
+  padding-top: 56px;
+  padding-bottom: 28px;
+}
+.wrapped-award {
+  margin: 12px 0 0;
+  color: #e7e5e4;
+  font-size: 1.05rem;
+}
+.wrapped-thumb {
+  margin: 16px 0 0;
+}
+.wrapped-thumb img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: #111111;
+}
+.wrapped-thumb figcaption {
+  margin-top: 8px;
+  color: #d6d3d1;
+  font-size: 0.95rem;
+}
+.wrapped-share-stats {
+  list-style: none;
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+}
+.wrapped-share-stats strong {
+  display: block;
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  font-size: 1.35rem;
+  letter-spacing: -0.03em;
+}
+.wrapped-share-stats span,
+.wrapped-share-places {
+  color: #d6d3d1;
+}
+.wrapped-share-places {
+  margin: 12px 0 0;
+  font-size: 0.95rem;
+}

@@ -8,6 +8,8 @@ import {
   fieldsFromRecord,
   fillUnlocked,
   slidesFromFields,
+  thumbnailFromLink,
+  vimeoVideoId,
   type WrappedEditorFields,
   type WrappedNotionSummary,
   type WrappedRecord,
@@ -25,9 +27,6 @@ export default function WrappedEditor({
   saved,
   shareUrl,
   shareError,
-  bookingHref,
-  bookingLabel,
-  actionBody,
 }: {
   clientId: number
   clientName: string
@@ -38,9 +37,6 @@ export default function WrappedEditor({
   saved: WrappedRecord | null
   shareUrl: string | null
   shareError: string | null
-  bookingHref: string | null
-  bookingLabel: string
-  actionBody: string
 }) {
   const router = useRouter()
   const suggestionKey = JSON.stringify(suggestion)
@@ -63,12 +59,9 @@ export default function WrappedEditor({
         clientName,
         company,
         fields,
-        actionHref: bookingHref,
-        actionLabel: bookingLabel,
-        actionBody,
         shareUrl,
       }),
-    [actionBody, bookingHref, bookingLabel, clientName, company, fields, shareUrl],
+    [clientName, company, fields, shareUrl],
   )
 
   const update = (patch: Partial<WrappedEditorFields>) => {
@@ -125,8 +118,30 @@ export default function WrappedEditor({
       ...current,
       topVideoTitle: candidate.title,
       topVideoDetail: candidate.detail,
+      topVideoThumbnail: current.topVideoThumbnail.trim() || thumbnailFromLink(candidate.url ?? '') || current.topVideoThumbnail,
       locks: { ...current.locks, topVideo: true },
     }))
+  }
+
+  const applyThumbnail = async () => {
+    const raw = fields.topVideoThumbnail.trim()
+    const still = thumbnailFromLink(raw)
+    if (still && still !== raw) {
+      update({ topVideoThumbnail: still })
+      return
+    }
+    const vimeoId = vimeoVideoId(raw)
+    if (!vimeoId) return
+    try {
+      const response = await fetch(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(raw)}`)
+      if (!response.ok) return
+      const data = (await response.json()) as { thumbnail_url?: unknown }
+      if (typeof data.thumbnail_url === 'string' && data.thumbnail_url.startsWith('https://')) {
+        update({ topVideoThumbnail: data.thumbnail_url })
+      }
+    } catch {
+      // The summary card leaves the thumbnail off when a still cannot be made.
+    }
   }
 
   return (
@@ -326,12 +341,27 @@ export default function WrappedEditor({
                 lock('topVideo', true)
               }}
             />
+            <input
+              className="input mt-2"
+              inputMode="url"
+              value={fields.topVideoThumbnail}
+              maxLength={500}
+              placeholder="Thumbnail: https image, YouTube, or Vimeo"
+              onChange={(event) => {
+                update({ topVideoThumbnail: event.target.value })
+                lock('topVideo', true)
+              }}
+              onBlur={() => { void applyThumbnail() }}
+            />
+            <span className="mt-1 block text-brand-muted">
+              A YouTube link becomes its still. A Vimeo link is looked up when you leave the field. The card still works with no image.
+            </span>
             {fields.locks.topVideo && (
               <button
                 type="button"
                 className="mt-2 text-sm underline"
                 onClick={() => {
-                  update({ topVideoTitle: '', topVideoDetail: '' })
+                  update({ topVideoTitle: '', topVideoDetail: '', topVideoThumbnail: '' })
                   lock('topVideo', false)
                 }}
               >
@@ -341,11 +371,11 @@ export default function WrappedEditor({
           </Field>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Result label" hint="Optional, such as Listings sold.">
-              <input className="input" value={fields.resultLabel} maxLength={40} onChange={(event) => update({ resultLabel: event.target.value })} />
+            <Field label="Listings filmed" hint="Leave blank to hide that half. The slide reads “14 Filmed, 9 Sold”.">
+              <input className="input" inputMode="numeric" value={fields.listingsFilmed} onChange={(event) => update({ listingsFilmed: event.target.value })} />
             </Field>
-            <Field label="Result value" hint="The slide is hidden without a value.">
-              <input className="input" value={fields.resultValue} maxLength={24} onChange={(event) => update({ resultValue: event.target.value })} />
+            <Field label="Listings sold" hint="Leave blank to hide that half. Both blank hides the slide.">
+              <input className="input" inputMode="numeric" value={fields.listingsSold} onChange={(event) => update({ listingsSold: event.target.value })} />
             </Field>
           </div>
 

@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 import WrappedAnnouncement from '@/app/portal/wrapped/WrappedAnnouncement'
 import WrappedStory from '@/app/portal/wrapped/WrappedStory'
 import { isAuthenticated } from '@/lib/auth'
-import { clientCallToAction, slidesFromStats, WRAPPED_YEAR } from '@/lib/portal/wrapped'
+import { slidesFromStats, WRAPPED_YEAR } from '@/lib/portal/wrapped'
 import { WRAPPED_EXAMPLE, exampleWrappedRecord } from '@/lib/portal/wrapped-example'
 
 export const dynamic = 'force-dynamic'
@@ -20,7 +20,6 @@ export default async function WrappedExamplePage({
 }) {
   if (!(await isAuthenticated())) redirect('/dashboard')
   const record = exampleWrappedRecord()
-  const cta = clientCallToAction(WRAPPED_EXAMPLE.schedulingLink)
   const slides = slidesFromStats({
     year: record.year,
     clientName: WRAPPED_EXAMPLE.name,
@@ -29,7 +28,6 @@ export default async function WrappedExamplePage({
     awardText: record.awardText,
     videoMessageUrl: record.videoMessageUrl,
     stats: record.stats,
-    ...cta,
     shareUrl: 'https://example.com/wrapped/reyes-home-group',
   })
 

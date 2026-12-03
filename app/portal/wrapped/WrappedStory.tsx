@@ -177,7 +177,8 @@ function slideText(slide: WrappedSlide): string {
   if (slide.kind === 'stat') return `${slide.kicker}. ${slide.value}. ${slide.label}`
   if (slide.kind === 'neighborhoods') return `${slide.title}. ${slide.items.join(', ')}`
   if (slide.kind === 'video') return slide.title
-  return slide.title
+  if (slide.kind === 'result') return slide.line
+  return `${slide.clientName}. ${slide.stats.map((stat) => `${stat.value} ${stat.label}`).join('. ')}`
 }
 
 function SlideView({ slide }: { slide: WrappedSlide }) {
@@ -224,22 +225,16 @@ function SlideView({ slide }: { slide: WrappedSlide }) {
       </div>
     )
   }
-  if (slide.kind === 'cta') {
+  if (slide.kind === 'result') {
     return (
-      <div className="wrapped-copy wrapped-copy-cta">
-        <p className="wrapped-kicker">{slide.kicker}</p>
-        <h2>{slide.title}</h2>
-        <p className="wrapped-body">{slide.body}</p>
-        {slide.actionHref ? (
-          <a className="wrapped-action" href={slide.actionHref}>
-            {slide.actionLabel}
-          </a>
-        ) : (
-          <p className="wrapped-action wrapped-action-quiet">{slide.actionLabel}</p>
-        )}
-        {slide.shareUrl && <ShareButton url={slide.shareUrl} />}
+      <div className="wrapped-copy wrapped-copy-result">
+        <p className="wrapped-kicker">The result</p>
+        <p className="wrapped-result-line">{slide.line}</p>
       </div>
     )
+  }
+  if (slide.kind === 'share') {
+    return <ShareCard slide={slide} />
   }
   const long = slide.value.length > 8 || /\s/.test(slide.value)
   return (
@@ -296,6 +291,44 @@ function VideoMessage({ url }: { url: string }) {
   )
 }
 
+function ShareCard({ slide }: { slide: Extract<WrappedSlide, { kind: 'share' }> }) {
+  const [thumbFailed, setThumbFailed] = useState(false)
+  const showThumb = Boolean(slide.thumbnailUrl) && !thumbFailed
+  return (
+    <div className="wrapped-copy wrapped-copy-share">
+      <div>
+        <p className="wrapped-brand">Prima Visual</p>
+        <p className="wrapped-kicker">{slide.year}</p>
+        <h2>{slide.clientName}</h2>
+        {slide.company && <p className="wrapped-company">{slide.company}</p>}
+        {slide.award && <p className="wrapped-award">{slide.award}</p>}
+      </div>
+      {showThumb ? (
+        <figure className="wrapped-thumb">
+          {/* Arbitrary staff image hosts. next/image would need each one listed in advance. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={slide.thumbnailUrl ?? ''} alt="" onError={() => setThumbFailed(true)} />
+          {slide.topVideoTitle && <figcaption>{slide.topVideoTitle}</figcaption>}
+        </figure>
+      ) : (
+        slide.topVideoTitle && <p className="wrapped-award">{slide.topVideoTitle}</p>
+      )}
+      {slide.stats.length > 0 && (
+        <ul className="wrapped-share-stats">
+          {slide.stats.map((stat) => (
+            <li key={`${stat.label}-${stat.value}`}>
+              <strong>{stat.value}</strong>
+              <span>{stat.label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {slide.neighborhoods.length > 0 && <p className="wrapped-share-places">{slide.neighborhoods.join(' · ')}</p>}
+      {slide.shareUrl ? <ShareButton url={slide.shareUrl} /> : <p className="wrapped-body">Your share link is not ready yet.</p>}
+    </div>
+  )
+}
+
 function ShareButton({ url }: { url: string }) {
   const [copied, setCopied] = useState(false)
   const share = async () => {
@@ -316,7 +349,7 @@ function ShareButton({ url }: { url: string }) {
     }
   }
   return (
-    <button type="button" className="wrapped-share" onClick={() => { void share() }}>
+    <button type="button" className="wrapped-action" onClick={() => { void share() }}>
       {copied ? 'Link copied' : 'Share'}
     </button>
   )

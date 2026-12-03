@@ -12,10 +12,11 @@ import {
   countYearShoots,
   fieldsFromRecord,
   fillUnlocked,
+  listingResultLine,
   parseWrappedSave,
   primaWrappedEnabled,
-  publicCallToAction,
   publicShareVisible,
+  thumbnailFromLink,
   slidesFromStats,
   summarizeWrappedEdits,
   videoEmbed,
@@ -82,11 +83,9 @@ function baseSlides(overrides: Partial<WrappedSlideInput> = {}): WrappedSlideInp
     neighborhoods: [],
     topVideoTitle: '',
     topVideoDetail: '',
-    resultLabel: '',
-    resultValue: '',
-    actionHref: '/portal',
-    actionLabel: 'Book in your portal',
-    actionBody: 'Sign in to book 2027.',
+    topVideoThumbnail: '',
+    listingsFilmed: null,
+    listingsSold: null,
     shareUrl: null,
     ...overrides,
   }
@@ -286,7 +285,7 @@ describe('Wrapped Notion prefill', () => {
 describe('Wrapped slides', () => {
   it('hides empty stats and a missing video, and keeps the public page off the scheduling link', () => {
     const sparse = buildWrappedSlides(baseSlides({ shoots: 0, videosDelivered: null, videoMessageUrl: 'notaurl' }))
-    assert.deepEqual(sparse.map((slide) => slide.id), ['intro', 'cta'])
+    assert.deepEqual(sparse.map((slide) => slide.id), ['intro', 'share'])
 
     const full = slidesFromStats({
       year: WRAPPED_YEAR,
@@ -296,7 +295,6 @@ describe('Wrapped slides', () => {
       awardText: exampleWrappedRecord().awardText,
       videoMessageUrl: 'https://example.com/larry.mp4',
       stats: exampleWrappedRecord().stats,
-      ...publicCallToAction(),
       shareUrl: 'https://example.com/wrapped/reyes-home-group',
     })
     assert.deepEqual(full.map((slide) => slide.id), [
@@ -310,19 +308,33 @@ describe('Wrapped slides', () => {
       'award',
       'result',
       'message',
-      'cta',
+      'share',
     ])
-    const cta = full[full.length - 1]
-    assert.equal(cta.kind, 'cta')
-    if (cta.kind === 'cta') {
-      assert.equal(cta.actionHref, '/portal')
-      assert.equal(cta.shareUrl, 'https://example.com/wrapped/reyes-home-group')
+    const ending = full[full.length - 1]
+    assert.equal(ending.kind, 'share')
+    if (ending.kind === 'share') {
+      assert.equal(ending.shareUrl, 'https://example.com/wrapped/reyes-home-group')
+      assert.equal(ending.thumbnailUrl, '/wrapped/example-still.svg')
     }
+    const result = full.find((slide) => slide.id === 'result')
+    assert.equal(result?.kind, 'result')
+    if (result?.kind === 'result') assert.equal(result.line, '14 Filmed, 9 Sold')
+    const filmedOnly = buildWrappedSlides(baseSlides({ listingsFilmed: 3 }))
+    const filmed = filmedOnly.find((slide) => slide.id === 'result')
+    if (filmed?.kind === 'result') assert.equal(filmed.line, '3 Filmed')
+    const soldOnly = buildWrappedSlides(baseSlides({ listingsSold: 0 }))
+    const sold = soldOnly.find((slide) => slide.id === 'result')
+    if (sold?.kind === 'result') assert.equal(sold.line, '0 Sold')
+    assert.equal(listingResultLine(null, null), null)
     const blob = JSON.stringify(full)
     assert.equal(blob.includes('schedule'), false)
     assert.equal(blob.includes('frame.io'), false)
+    assert.equal(blob.includes('Book your 2027'), false)
     assert.equal(blob.includes('@'), false)
     assert.equal(blob.includes(WRAPPED_EXAMPLE.name), true)
+    assert.equal(thumbnailFromLink('https://www.youtube.com/watch?v=abcdefghijk'), 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg')
+    assert.equal(thumbnailFromLink('https://vimeo.com/123456'), null)
+    assert.equal(thumbnailFromLink('https://example.com/still.jpg'), 'https://example.com/still.jpg')
   })
 
   it('builds a muted inline embed for a file, YouTube, and Vimeo', () => {
@@ -383,8 +395,9 @@ describe('Wrapped editor locks', () => {
       neighborhoods: 'The Heights',
       topVideoTitle: '',
       topVideoDetail: '',
-      resultLabel: '',
-      resultValue: '',
+      topVideoThumbnail: '',
+      listingsFilmed: '',
+      listingsSold: '',
       locks: { shoots: true, videosDelivered: false, reels: false, walkthroughs: false, topVideo: false },
     })
     assert.equal(bad.ok, false)
@@ -400,8 +413,9 @@ describe('Wrapped editor locks', () => {
       neighborhoods: 'The Heights\n\nMontrose',
       topVideoTitle: 'Cortlandt at dawn',
       topVideoDetail: '',
-      resultLabel: 'Listings sold',
-      resultValue: '9',
+      topVideoThumbnail: 'not a url',
+      listingsFilmed: '14',
+      listingsSold: 'nope',
       locks: { shoots: true, videosDelivered: true, reels: false, walkthroughs: false, topVideo: true },
     })
     assert.equal(saved.ok, false)
@@ -417,8 +431,9 @@ describe('Wrapped editor locks', () => {
       neighborhoods: 'The Heights\nMontrose',
       topVideoTitle: 'Cortlandt at dawn',
       topVideoDetail: 'March 2, 2026',
-      resultLabel: 'Listings sold',
-      resultValue: '9',
+      topVideoThumbnail: 'https://www.youtube.com/watch?v=abcdefghijk',
+      listingsFilmed: '14',
+      listingsSold: '9',
       locks: { shoots: true, videosDelivered: true, reels: false, walkthroughs: false, topVideo: true },
     })
     assert.equal(good.ok, true)
@@ -429,6 +444,9 @@ describe('Wrapped editor locks', () => {
       assert.equal(good.value.stats.videosDeliveredOverridden, true)
       assert.deepEqual(good.value.stats.neighborhoods, ['The Heights', 'Montrose'])
       assert.equal(good.value.videoMessageUrl, 'https://youtu.be/abcdefghijk')
+      assert.equal(good.value.stats.listingsFilmed, 14)
+      assert.equal(good.value.stats.listingsSold, 9)
+      assert.equal(good.value.stats.topVideoThumbnail, 'https://www.youtube.com/watch?v=abcdefghijk')
     }
   })
 })
@@ -449,8 +467,9 @@ describe('Wrapped share links', () => {
       neighborhoods: '',
       topVideoTitle: '',
       topVideoDetail: '',
-      resultLabel: '',
-      resultValue: '',
+      topVideoThumbnail: '',
+      listingsFilmed: '',
+      listingsSold: '',
       locks: { shoots: true, videosDelivered: true, reels: false, walkthroughs: false, topVideo: false },
     })
     assert.equal(draft.ok, true)
@@ -473,8 +492,9 @@ describe('Wrapped share links', () => {
       neighborhoods: '',
       topVideoTitle: '',
       topVideoDetail: '',
-      resultLabel: '',
-      resultValue: '',
+      topVideoThumbnail: '',
+      listingsFilmed: '',
+      listingsSold: '',
       locks: { shoots: true, videosDelivered: true, reels: false, walkthroughs: false, topVideo: false },
     })
     assert.equal(again.ok, true)

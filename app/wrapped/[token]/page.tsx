@@ -5,7 +5,6 @@ import { originFromHeaders } from '@/lib/portal/origin'
 import { getPortalStore } from '@/lib/portal/store'
 import {
   primaWrappedEnabled,
-  publicCallToAction,
   publicShareVisible,
   slidesFromStats,
   wrappedSharePath,
@@ -35,7 +34,6 @@ export default async function PublicWrappedPage({ params }: { params: { token: s
     awardText: found.wrapped.awardText,
     videoMessageUrl: found.wrapped.videoMessageUrl,
     stats: found.wrapped.stats,
-    ...publicCallToAction(),
     shareUrl: `${originFromHeaders(headers())}${wrappedSharePath(params.token)}`,
   })
   return (

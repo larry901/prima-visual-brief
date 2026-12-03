@@ -1,11 +1,9 @@
 import { headers } from 'next/headers'
 import { notFound } from 'next/navigation'
-import { bookingUrl } from '@/lib/portal/links'
 import { originFromHeaders } from '@/lib/portal/origin'
 import { readPortalClient } from '@/lib/portal/session'
 import { getPortalStore } from '@/lib/portal/store'
 import {
-  clientCallToAction,
   clientMayOpenWrapped,
   primaWrappedEnabled,
   slidesFromStats,
@@ -48,14 +46,6 @@ export default async function ClientWrappedPage() {
     awardText: record.awardText,
     videoMessageUrl: record.videoMessageUrl,
     stats: record.stats,
-    ...clientCallToAction(
-      bookingUrl({
-        kind: client.kind,
-        schedulingLink: client.schedulingLink,
-        name: client.name,
-        email: client.email,
-      }),
-    ),
     shareUrl,
   })
   return (

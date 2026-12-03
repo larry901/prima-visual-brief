@@ -3,11 +3,9 @@ import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import WrappedStory from '@/app/portal/wrapped/WrappedStory'
 import { isAuthenticated } from '@/lib/auth'
-import { bookingUrl } from '@/lib/portal/links'
 import { originFromHeaders } from '@/lib/portal/origin'
 import { getPortalStore } from '@/lib/portal/store'
 import {
-  clientCallToAction,
   countYearShoots,
   emptyWrappedStats,
   primaWrappedEnabled,
@@ -46,14 +44,6 @@ export default async function ClientWrappedEditorPage({
     loadWrappedNotionPrefill(client.notionClientId, WRAPPED_YEAR, { fresh }),
   ])
   const suggestion = suggestionFromSources(countYearShoots(appointments, countedTypes, WRAPPED_YEAR), notion)
-  const cta = clientCallToAction(
-    bookingUrl({
-      kind: client.kind,
-      schedulingLink: client.schedulingLink,
-      name: client.name,
-      email: client.email,
-    }),
-  )
 
   let shareUrl: string | null = null
   let shareError: string | null = null
@@ -76,7 +66,6 @@ export default async function ClientWrappedEditorPage({
       awardText: record?.awardText ?? '',
       videoMessageUrl: record?.videoMessageUrl ?? null,
       stats: record?.stats ?? emptyWrappedStats(),
-      ...cta,
       shareUrl,
     })
     const slide = Number(searchParams.slide ?? '0')
@@ -130,9 +119,6 @@ export default async function ClientWrappedEditorPage({
             saved={record}
             shareUrl={shareUrl}
             shareError={shareError}
-            bookingHref={cta.actionHref}
-            bookingLabel={cta.actionLabel}
-            actionBody={cta.actionBody}
           />
         </div>
       </div>

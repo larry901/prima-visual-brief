@@ -42,9 +42,11 @@ export interface WrappedStats {
   neighborhoods: string[]
   topVideoTitle: string
   topVideoDetail: string
+  /** https image, or a YouTube/Vimeo link that can be turned into one. */
+  topVideoThumbnail: string
   topVideoOverridden: boolean
-  resultLabel: string
-  resultValue: string
+  listingsFilmed: number | null
+  listingsSold: number | null
 }
 
 export interface WrappedRecord {
@@ -88,8 +90,9 @@ export interface WrappedEditorFields {
   neighborhoods: string
   topVideoTitle: string
   topVideoDetail: string
-  resultLabel: string
-  resultValue: string
+  topVideoThumbnail: string
+  listingsFilmed: string
+  listingsSold: string
   locks: WrappedLocks
 }
 
@@ -114,9 +117,10 @@ export function emptyWrappedStats(): WrappedStats {
     neighborhoods: [],
     topVideoTitle: '',
     topVideoDetail: '',
+    topVideoThumbnail: '',
     topVideoOverridden: false,
-    resultLabel: '',
-    resultValue: '',
+    listingsFilmed: null,
+    listingsSold: null,
   }
 }
 
@@ -176,10 +180,19 @@ export function parseWrappedStats(value: unknown): WrappedStats {
     neighborhoods: textList(record.neighborhoods, 8, 60),
     topVideoTitle: typeof record.topVideoTitle === 'string' ? record.topVideoTitle.trim().slice(0, 120) : '',
     topVideoDetail: typeof record.topVideoDetail === 'string' ? record.topVideoDetail.trim().slice(0, 180) : '',
+    topVideoThumbnail: typeof record.topVideoThumbnail === 'string' ? record.topVideoThumbnail.trim().slice(0, 500) : '',
     topVideoOverridden: record.topVideoOverridden === true,
-    resultLabel: typeof record.resultLabel === 'string' ? record.resultLabel.trim().slice(0, 40) : '',
-    resultValue: typeof record.resultValue === 'string' ? record.resultValue.trim().slice(0, 24) : '',
+    listingsFilmed: countOrNull(record.listingsFilmed) ?? legacyListingCount(record, 'film'),
+    listingsSold: countOrNull(record.listingsSold) ?? legacyListingCount(record, 'sold'),
   }
+}
+
+/** Older rows stored one free-text result. Keep a sold or filmed number if that is what it was. */
+function legacyListingCount(record: Record<string, unknown>, kind: 'film' | 'sold'): number | null {
+  const label = typeof record.resultLabel === 'string' ? record.resultLabel : ''
+  if (kind === 'sold' && !/sold/i.test(label)) return null
+  if (kind === 'film' && !/film/i.test(label)) return null
+  return countOrNull(record.resultValue)
 }
 
 export function serializeWrappedStats(stats: WrappedStats): string {
@@ -392,8 +405,9 @@ export function fieldsFromRecord(record: WrappedRecord | null, suggestion: Wrapp
     neighborhoods: stats.neighborhoods.join('\n'),
     topVideoTitle: stats.topVideoTitle,
     topVideoDetail: stats.topVideoDetail,
-    resultLabel: stats.resultLabel,
-    resultValue: stats.resultValue,
+    topVideoThumbnail: stats.topVideoThumbnail,
+    listingsFilmed: countText(stats.listingsFilmed),
+    listingsSold: countText(stats.listingsSold),
     locks,
   }
 }
@@ -452,6 +466,14 @@ export function parseWrappedSave(body: unknown): { ok: true; value: WrappedDraft
     const parsed = httpsUrl(videoMessageUrl)
     if (!parsed) return { ok: false, error: 'The video message must be an https link.' }
   }
+  const filmed = parseCountField(record.listingsFilmed, 'Listings filmed')
+  if (!filmed.ok) return filmed
+  const sold = parseCountField(record.listingsSold, 'Listings sold')
+  if (!sold.ok) return sold
+  const thumbnail = clip(record.topVideoThumbnail, 500)
+  if (thumbnail && !httpsUrl(thumbnail) && !(thumbnail.startsWith('/') && !thumbnail.startsWith('//'))) {
+    return { ok: false, error: 'The top-video thumbnail must be an https link, or a YouTube or Vimeo link.' }
+  }
   const neighborhoods = clip(record.neighborhoods, 800)
     .split(/\r?\n/)
     .map((line) => line.trim().slice(0, 60))
@@ -476,9 +498,10 @@ export function parseWrappedSave(body: unknown): { ok: true; value: WrappedDraft
         neighborhoods,
         topVideoTitle: clip(record.topVideoTitle, 120),
         topVideoDetail: clip(record.topVideoDetail, 180),
+        topVideoThumbnail: thumbnail,
         topVideoOverridden: locks.topVideo,
-        resultLabel: clip(record.resultLabel, 40),
-        resultValue: clip(record.resultValue, 24),
+        listingsFilmed: filmed.value,
+        listingsSold: sold.value,
       },
     },
   }
@@ -507,14 +530,18 @@ export type WrappedSlide =
   | { id: string; kind: 'stat'; kicker: string; value: string; label: string; detail?: string }
   | { id: string; kind: 'neighborhoods'; kicker: string; title: string; items: string[] }
   | { id: string; kind: 'video'; kicker: string; title: string; videoUrl: string }
+  | { id: string; kind: 'result'; filmed: number | null; sold: number | null; line: string }
   | {
       id: string
-      kind: 'cta'
-      kicker: string
-      title: string
-      body: string
-      actionHref: string | null
-      actionLabel: string
+      kind: 'share'
+      year: number
+      clientName: string
+      company: string
+      award: string
+      stats: { value: string; label: string }[]
+      neighborhoods: string[]
+      topVideoTitle: string
+      thumbnailUrl: string | null
       shareUrl: string | null
     }
 
@@ -532,11 +559,9 @@ export interface WrappedSlideInput {
   neighborhoods: string[]
   topVideoTitle: string
   topVideoDetail: string
-  resultLabel: string
-  resultValue: string
-  actionHref: string | null
-  actionLabel: string
-  actionBody: string
+  topVideoThumbnail: string
+  listingsFilmed: number | null
+  listingsSold: number | null
   shareUrl: string | null
 }
 
@@ -562,12 +587,14 @@ export function buildWrappedSlides(input: WrappedSlideInput): WrappedSlide[] {
   const walkthroughs = positive(input.walkthroughs)
   const neighborhoods = input.neighborhoods.map((item) => item.trim()).filter(Boolean).slice(0, 8)
   const headline = input.headline.trim() || 'Your year on film.'
+  const filmed = wholeCount(input.listingsFilmed)
+  const sold = wholeCount(input.listingsSold)
+  const resultLine = listingResultLine(filmed, sold)
   const introStats: { value: string; label: string }[] = []
   if (shoots != null) introStats.push({ value: String(shoots), label: unit(shoots, 'shoot', 'shoots') })
   if (videos != null) introStats.push({ value: String(videos), label: unit(videos, 'video', 'videos') })
-  if (input.resultValue.trim()) {
-    introStats.push({ value: input.resultValue.trim(), label: input.resultLabel.trim() || 'Result' })
-  }
+  if (introStats.length < 3 && sold != null) introStats.push({ value: String(sold), label: 'sold' })
+  else if (introStats.length < 3 && filmed != null) introStats.push({ value: String(filmed), label: 'filmed' })
   slides.push({
     id: 'intro',
     kind: 'intro',
@@ -640,14 +667,8 @@ export function buildWrappedSlides(input: WrappedSlideInput): WrappedSlide[] {
       label: 'Your 2026 award',
     })
   }
-  if (input.resultValue.trim()) {
-    slides.push({
-      id: 'result',
-      kind: 'stat',
-      kicker: 'The result',
-      value: input.resultValue.trim(),
-      label: input.resultLabel.trim() || 'And it showed',
-    })
+  if (resultLine && (filmed != null || sold != null)) {
+    slides.push({ id: 'result', kind: 'result', filmed, sold, line: resultLine })
   }
   const videoUrl = input.videoMessageUrl ? httpsUrl(input.videoMessageUrl) : null
   if (videoUrl) {
@@ -659,17 +680,37 @@ export function buildWrappedSlides(input: WrappedSlideInput): WrappedSlide[] {
       videoUrl,
     })
   }
+  const shareStats: { value: string; label: string }[] = []
+  if (shoots != null) shareStats.push({ value: String(shoots), label: unit(shoots, 'shoot', 'shoots') })
+  if (videos != null) shareStats.push({ value: String(videos), label: unit(videos, 'video', 'videos') })
+  if (filmed != null) shareStats.push({ value: String(filmed), label: 'filmed' })
+  if (sold != null) shareStats.push({ value: String(sold), label: 'sold' })
   slides.push({
-    id: 'cta',
-    kind: 'cta',
-    kicker: String(input.year + 1),
-    title: 'Book your 2027 shoots',
-    body: input.actionBody,
-    actionHref: input.actionHref,
-    actionLabel: input.actionLabel,
+    id: 'share',
+    kind: 'share',
+    year: input.year,
+    clientName: input.clientName.trim() || 'Client',
+    company: input.company.trim(),
+    award: input.awardText.trim(),
+    stats: shareStats,
+    neighborhoods: neighborhoods.slice(0, 3),
+    topVideoTitle: input.topVideoTitle.trim(),
+    thumbnailUrl: thumbnailFromLink(input.topVideoThumbnail),
     shareUrl: input.shareUrl,
   })
   return slides
+}
+
+function wholeCount(value: number | null | undefined): number | null {
+  if (value == null || !Number.isInteger(value) || value < 0 || value > 9999) return null
+  return value
+}
+
+export function listingResultLine(filmed: number | null, sold: number | null): string | null {
+  const parts: string[] = []
+  if (filmed != null) parts.push(`${filmed} Filmed`)
+  if (sold != null) parts.push(`${sold} Sold`)
+  return parts.length > 0 ? parts.join(', ') : null
 }
 
 export function slidesFromStats(args: {
@@ -680,9 +721,6 @@ export function slidesFromStats(args: {
   awardText: string
   videoMessageUrl: string | null
   stats: WrappedStats
-  actionHref: string | null
-  actionLabel: string
-  actionBody: string
   shareUrl: string | null
 }): WrappedSlide[] {
   return buildWrappedSlides({
@@ -699,11 +737,9 @@ export function slidesFromStats(args: {
     neighborhoods: args.stats.neighborhoods,
     topVideoTitle: args.stats.topVideoTitle,
     topVideoDetail: args.stats.topVideoDetail,
-    resultLabel: args.stats.resultLabel,
-    resultValue: args.stats.resultValue,
-    actionHref: args.actionHref,
-    actionLabel: args.actionLabel,
-    actionBody: args.actionBody,
+    topVideoThumbnail: args.stats.topVideoThumbnail,
+    listingsFilmed: args.stats.listingsFilmed,
+    listingsSold: args.stats.listingsSold,
     shareUrl: args.shareUrl,
   })
 }
@@ -720,9 +756,6 @@ export function slidesFromFields(args: {
   clientName: string
   company: string
   fields: WrappedEditorFields
-  actionHref: string | null
-  actionLabel: string
-  actionBody: string
   shareUrl: string | null
 }): WrappedSlide[] {
   const neighborhoods = args.fields.neighborhoods
@@ -743,13 +776,17 @@ export function slidesFromFields(args: {
     neighborhoods,
     topVideoTitle: args.fields.topVideoTitle,
     topVideoDetail: args.fields.topVideoDetail,
-    resultLabel: args.fields.resultLabel,
-    resultValue: args.fields.resultValue,
-    actionHref: args.actionHref,
-    actionLabel: args.actionLabel,
-    actionBody: args.actionBody,
+    topVideoThumbnail: args.fields.topVideoThumbnail,
+    listingsFilmed: blankableCount(args.fields.listingsFilmed),
+    listingsSold: blankableCount(args.fields.listingsSold),
     shareUrl: args.shareUrl,
   })
+}
+
+function blankableCount(raw: string): number | null {
+  const text = raw.trim()
+  if (!/^\d{1,4}$/.test(text)) return null
+  return Number(text)
 }
 
 export interface VideoEmbed {
@@ -792,6 +829,47 @@ function youtubeEmbed(id: string | null | undefined): VideoEmbed | null {
   }
 }
 
+/** YouTube and Vimeo links become a still. A direct https image is used as itself. */
+export function thumbnailFromLink(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed
+  const parsed = httpsUrl(trimmed)
+  if (!parsed) return null
+  const url = new URL(parsed)
+  const host = url.hostname.replace(/^www\./, '')
+  const youtube = youtubeVideoId(url, host)
+  if (youtube) return `https://i.ytimg.com/vi/${youtube}/hqdefault.jpg`
+  if (host === 'vimeo.com' || host === 'player.vimeo.com') return null
+  if (host === 'i.ytimg.com' || host.endsWith('.public.blob.vercel-storage.com') || /\.(png|jpe?g|webp|gif|avif|svg)(\?|$)/i.test(url.pathname)) {
+    return parsed
+  }
+  return null
+}
+
+export function vimeoVideoId(raw: string): string | null {
+  const parsed = httpsUrl(raw.trim())
+  if (!parsed) return null
+  const url = new URL(parsed)
+  const host = url.hostname.replace(/^www\./, '')
+  if (host !== 'vimeo.com' && host !== 'player.vimeo.com') return null
+  return url.pathname.split('/').filter(Boolean).find((part) => /^\d+$/.test(part)) ?? null
+}
+
+function youtubeVideoId(url: URL, host: string): string | null {
+  if (host === 'youtu.be') {
+    const id = url.pathname.split('/').filter(Boolean)[0]
+    return id && /^[\w-]{6,32}$/.test(id) ? id : null
+  }
+  if (host === 'youtube.com' || host === 'youtube-nocookie.com' || host === 'm.youtube.com') {
+    const fromQuery = url.searchParams.get('v')
+    const parts = url.pathname.split('/').filter(Boolean)
+    const id = fromQuery || (parts[0] === 'embed' || parts[0] === 'shorts' || parts[0] === 'live' ? parts[1] : null)
+    return id && /^[\w-]{6,32}$/.test(id) ? id : null
+  }
+  return null
+}
+
 export function wrappedSharePath(token: string): string {
   return `/wrapped/${encodeURIComponent(token)}`
 }
@@ -800,32 +878,3 @@ export function clientWrappedPath(): string {
   return '/portal/wrapped'
 }
 
-export interface WrappedCallToAction {
-  actionHref: string | null
-  actionLabel: string
-  actionBody: string
-}
-
-/** Signed-in pages may use the private scheduling link. Public share pages never receive it. */
-export function clientCallToAction(bookingHref: string | null): WrappedCallToAction {
-  if (!bookingHref) {
-    return {
-      actionHref: null,
-      actionLabel: 'Contact us to schedule',
-      actionBody: 'We will get 2027 on the calendar with you.',
-    }
-  }
-  return {
-    actionHref: bookingHref,
-    actionLabel: 'Book your 2027 shoots',
-    actionBody: 'Same scheduling link as your portal.',
-  }
-}
-
-export function publicCallToAction(): WrappedCallToAction {
-  return {
-    actionHref: '/portal',
-    actionLabel: 'Book in your portal',
-    actionBody: 'Sign in to book 2027. This page is only the recap.',
-  }
-}
