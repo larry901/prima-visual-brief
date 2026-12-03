@@ -33,9 +33,17 @@ export function exampleWrappedRecord(): WrappedRecord {
       neighborhoods: ['The Heights', 'Montrose', 'Rice Military'],
       topVideoTitle: 'Cortlandt at dawn',
       topVideoDetail: 'March 2, 2026 · Walkthrough',
-      topVideoThumbnail: '/wrapped/example-still.svg',
+      topVideoThumbnail: '/wrapped/example-hero.jpg',
       topVideoOverridden: true,
       listingsFilmed: 14,
+      // Generic stock photos of houses. Not a client's listings.
+      topListings: [
+        { title: 'Heights Bungalow', views: '48.2K', thumbnail: '/wrapped/example-heights.jpg' },
+        { title: 'Montrose Townhome', views: '36.4K', thumbnail: '/wrapped/example-montrose.jpg' },
+        { title: 'Memorial Contemporary', views: '29.1K', thumbnail: '/wrapped/example-memorial.jpg' },
+        { title: 'Rice Military Loft', views: '21.7K', thumbnail: '/wrapped/example-rice.jpg' },
+        { title: 'Garden Oaks Cottage', views: '18.5K', thumbnail: '/wrapped/example-oaks.jpg' },
+      ],
     },
     shareTokenHash: null,
     shareTokenCipher: null,
