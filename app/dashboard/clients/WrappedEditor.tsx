@@ -19,8 +19,19 @@ import {
   type WrappedRecord,
   type WrappedSuggestion,
 } from '@/lib/portal/wrapped'
+import {
+  WRAPPED_VIDEO_COMPAT_HINT,
+  WRAPPED_VIDEO_FAILED,
+  WRAPPED_VIDEO_UNAUTHORIZED,
+  assessWrappedVideoFile,
+  directVideoFileUrl,
+  isStoredWrappedVideoUrl,
+  uploadFailureMessage,
+  wrappedVideoUsesMultipart,
+} from '@/lib/portal/wrapped-video'
 
 const STILL_ACCEPT = 'image/*,image/heic,image/heif,.heic,.heif,.jpg,.jpeg,.png,.webp'
+const VIDEO_ACCEPT = 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm'
 
 type PreparedStill = { ok: true; value: string } | { ok: false; error: string }
 type CoverResult = { url: string } | { error: string }
@@ -63,6 +74,64 @@ async function fetchCover(clientId: number, url: string): Promise<CoverResult> {
     return { error: INSTAGRAM_COVER_ERROR }
   } catch {
     return { error: INSTAGRAM_COVER_ERROR }
+  }
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError'
+}
+
+async function uploadWrappedVideo(
+  clientId: number,
+  file: File,
+  signal: AbortSignal,
+  onProgress: (percent: number) => void,
+): Promise<{ url: string } | { error: string }> {
+  const assessed = assessWrappedVideoFile(clientId, file)
+  if (!assessed.ok) return { error: assessed.error }
+  let response: Response
+  try {
+    response = await fetch(`/api/dashboard/clients/${clientId}/wrapped/video`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        type: 'blob.generate-client-token',
+        payload: {
+          pathname: assessed.pathname,
+          multipart: wrappedVideoUsesMultipart(file.size),
+          clientPayload: null,
+        },
+      }),
+      signal,
+    })
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    return { error: WRAPPED_VIDEO_FAILED }
+  }
+  const data = (await response.json().catch(() => null)) as { clientToken?: unknown; error?: unknown } | null
+  if (response.status === 401) return { error: WRAPPED_VIDEO_UNAUTHORIZED }
+  if (!response.ok || !data || typeof data.clientToken !== 'string' || !data.clientToken) {
+    if (typeof data?.error === 'string' && data.error) return { error: data.error }
+    return { error: WRAPPED_VIDEO_FAILED }
+  }
+  try {
+    const { put } = await import('@vercel/blob/client')
+    const blob = await put(assessed.pathname, file, {
+      access: 'public',
+      token: data.clientToken,
+      contentType: assessed.contentType,
+      multipart: wrappedVideoUsesMultipart(file.size),
+      abortSignal: signal,
+      onUploadProgress: ({ percentage }) => {
+        if (Number.isFinite(percentage)) onProgress(Math.min(100, Math.max(0, Math.round(percentage))))
+      },
+    })
+    if (!isStoredWrappedVideoUrl(clientId, blob.url)) return { error: WRAPPED_VIDEO_FAILED }
+    return { url: blob.url }
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    return { error: uploadFailureMessage(error) }
   }
 }
 
@@ -114,6 +183,12 @@ export default function WrappedEditor({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [videoUploading, setVideoUploadingState] = useState(false)
+  const videoUploadingRef = useRef(false)
+  const setVideoUploading = (next: boolean) => {
+    videoUploadingRef.current = next
+    setVideoUploadingState(next)
+  }
 
   useEffect(() => {
     setFields((current) => {
@@ -157,6 +232,10 @@ export default function WrappedEditor({
   }
 
   const save = async () => {
+    if (videoUploadingRef.current) {
+      setError('Wait for the video upload to finish, then save.')
+      return
+    }
     setBusy(true)
     setError(null)
     setMessage(null)
@@ -294,15 +373,12 @@ export default function WrappedEditor({
           <Field label="Award" hint="Optional superlative. The slide is hidden when this is empty.">
             <input className="input" value={fields.awardText} maxLength={180} onChange={(event) => update({ awardText: event.target.value })} />
           </Field>
-          <Field label="Larry's video message" hint="https link to an mp4, YouTube, or Vimeo. Empty skips the slide.">
-            <input
-              className="input"
-              inputMode="url"
-              value={fields.videoMessageUrl}
-              onChange={(event) => update({ videoMessageUrl: event.target.value })}
-              placeholder="https://"
-            />
-          </Field>
+          <VideoMessageField
+            clientId={clientId}
+            value={fields.videoMessageUrl}
+            onValue={(videoMessageUrl) => update({ videoMessageUrl })}
+            onUploadingChange={setVideoUploading}
+          />
 
           <CountField
             label="Shoots"
@@ -526,8 +602,8 @@ export default function WrappedEditor({
 
           {error && <p className="text-sm text-red-700">{error}</p>}
           {message && <p className="text-sm text-brand-muted">{message}</p>}
-          <button type="submit" className="btn-primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Save Wrapped'}
+          <button type="submit" className="btn-primary disabled:opacity-50" disabled={busy || videoUploading}>
+            {busy ? 'Saving…' : videoUploading ? 'Uploading video…' : 'Save Wrapped'}
           </button>
         </form>
 
@@ -812,6 +888,187 @@ function StillField({
         ref={fileRef}
         type="file"
         accept={STILL_ACCEPT}
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(event) => {
+          void upload(event.target.files)
+        }}
+      />
+    </div>
+  )
+}
+
+function VideoMessageField({
+  clientId,
+  value,
+  onValue,
+  onUploadingChange,
+}: {
+  clientId: number
+  value: string
+  onValue: (value: string) => void
+  onUploadingChange: (uploading: boolean) => void
+}) {
+  const [progress, setProgress] = useState<number | null>(null)
+  const [fieldError, setFieldError] = useState<string | null>(null)
+  const [uploaded, setUploaded] = useState(false)
+  const [previewFailed, setPreviewFailed] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const generation = useRef(0)
+  const abortRef = useRef<AbortController | null>(null)
+  const onValueRef = useRef(onValue)
+  const onUploadingRef = useRef(onUploadingChange)
+  onValueRef.current = onValue
+  onUploadingRef.current = onUploadingChange
+  const preview = previewFailed ? null : directVideoFileUrl(value)
+  const hintId = 'video-message-hint'
+  const compatId = 'video-message-compat'
+  const errorId = 'video-message-error'
+  const statusId = 'video-message-status'
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort()
+      onUploadingRef.current(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    setPreviewFailed(false)
+  }, [value])
+
+  const stopUpload = () => {
+    abortRef.current?.abort()
+    generation.current += 1
+    setProgress(null)
+    setUploaded(false)
+    onUploadingRef.current(false)
+  }
+
+  const upload = async (list: FileList | null) => {
+    const file = list?.[0]
+    if (!file) return
+    const assessed = assessWrappedVideoFile(clientId, file)
+    if (!assessed.ok) {
+      setFieldError(assessed.error)
+      setUploaded(false)
+      if (fileRef.current) fileRef.current.value = ''
+      return
+    }
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    const ticket = ++generation.current
+    setFieldError(null)
+    setUploaded(false)
+    setProgress(0)
+    onUploadingRef.current(true)
+    try {
+      const result = await uploadWrappedVideo(clientId, file, controller.signal, (percent) => {
+        if (ticket === generation.current) setProgress(percent)
+      })
+      if (ticket !== generation.current) return
+      if ('error' in result) {
+        setFieldError(result.error)
+        return
+      }
+      onValueRef.current(result.url)
+      setUploaded(true)
+      setPreviewFailed(false)
+    } catch (error) {
+      if (ticket === generation.current && !isAbortError(error)) setFieldError(WRAPPED_VIDEO_FAILED)
+    } finally {
+      if (ticket === generation.current) {
+        setProgress(null)
+        onUploadingRef.current(false)
+      }
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  const describedBy = [hintId, compatId, progress != null ? statusId : null, fieldError ? errorId : null].filter(Boolean).join(' ')
+
+  return (
+    <div className="text-sm" data-wrapped-video="message" aria-busy={progress != null}>
+      <label className="block" htmlFor="video-message-url">
+        <span className="font-medium">Larry&apos;s video message</span>
+        <span id={hintId} className="mt-1 block text-brand-muted">
+          https link to an mp4, YouTube, or Vimeo, or upload a video. Empty skips the slide.
+        </span>
+      </label>
+      <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <input
+          id="video-message-url"
+          className="input min-h-12 min-w-0 flex-1"
+          style={{ fontSize: 16 }}
+          inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          autoComplete="off"
+          value={value}
+          placeholder="https://"
+          aria-invalid={fieldError ? true : undefined}
+          aria-describedby={describedBy}
+          onChange={(event) => {
+            if (progress != null) stopUpload()
+            setFieldError(null)
+            setUploaded(false)
+            onValue(event.target.value)
+          }}
+        />
+        <button
+          type="button"
+          className="btn-secondary min-h-12 w-full shrink-0 px-4 disabled:opacity-50 sm:w-auto"
+          style={{ fontSize: 16 }}
+          disabled={progress != null}
+          onClick={() => fileRef.current?.click()}
+        >
+          {progress != null ? 'Uploading…' : 'Upload video'}
+        </button>
+      </div>
+      <p id={compatId} className="mt-2 text-brand-muted">
+        {WRAPPED_VIDEO_COMPAT_HINT}
+      </p>
+      {progress != null && (
+        <div className="mt-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-label="Video upload">
+          <p id={statusId} className="text-brand-muted" aria-live="polite">
+            Uploading… {progress}%
+          </p>
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-brand-border">
+            <div className="h-full bg-brand-dark" style={{ width: `${progress}%` }} />
+          </div>
+        </div>
+      )}
+      {fieldError && (
+        <p id={errorId} className="mt-2 text-red-700" role="alert">
+          {fieldError}
+        </p>
+      )}
+      {uploaded && progress == null && !fieldError && (
+        <p className="mt-2 text-brand-muted">Uploaded. Save Wrapped to keep this link.</p>
+      )}
+      {preview && progress == null && (
+        <video
+          key={preview}
+          src={preview}
+          className="mt-3 aspect-video w-full max-w-xs rounded-lg border border-brand-border bg-black"
+          controls
+          playsInline
+          muted
+          preload="metadata"
+          aria-label="Video message preview"
+          onError={() => setPreviewFailed(true)}
+        />
+      )}
+      {directVideoFileUrl(value) && previewFailed && progress == null && (
+        <p className="mt-2 text-brand-muted">This file could not be previewed in this browser. {WRAPPED_VIDEO_COMPAT_HINT}</p>
+      )}
+      <input
+        ref={fileRef}
+        type="file"
+        accept={VIDEO_ACCEPT}
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"

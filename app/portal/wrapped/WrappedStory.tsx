@@ -424,6 +424,7 @@ function Still({ src, className, caption }: { src: string; className: string; ca
   return <div className={className}>{image}</div>
 }
 
+/** Direct https files, including iPhone .mov, use this inline player. H.264 plays in Safari and Chrome; HEVC often does not. */
 function VideoMessage({ url }: { url: string }) {
   const embed = videoEmbed(url)
   const videoRef = useRef<HTMLVideoElement>(null)
