@@ -166,11 +166,11 @@ Staff see each client's latest rating and average on **Clients**, plus the overa
 
 ### Prima Wrapped
 
-A 2026 recap for clients Larry publishes. It stays off until `PRIMA_WRAPPED_ENABLED=true`. With the variable unset, the portal home does not show the announcement and `/portal/wrapped` is not found. Staff still open **2026 Wrapped** on a client in the dashboard, fill the year, and preview the slides.
+A 2026 recap for clients Larry publishes. It stays off until `PRIMA_WRAPPED_ENABLED=true`. With the variable unset, the portal home does not show the pop-up or the announcement, and `/portal/wrapped` is not found. Staff still open **2026 Wrapped** on a client in the dashboard, fill the year, and preview the slides.
 
 On **Clients → 2026 Wrapped** for one client:
 
-- **Published** shows that client the announcement (“Your 2026 Prima Wrapped is here”) at the top of the portal, linking to their slides. Dismissing it hides the bar in that browser. The page stays available.
+- **Published** shows that client a one-time pop-up the first time they open the portal. The headline includes their first name when one is on file. Closing it, or opening Wrapped from it, hides the pop-up in that browser for that client. The announcement bar (“Your 2026 Prima Wrapped is here”) then stays at the top of the portal on later visits so they can open Wrapped. Inactive clients and unpublished recaps see neither.
 - Shoot count is prefilled from portal bookings in 2026 (Chicago dates). Cancelled visits, discovery calls, and rows waiting in Needs review are not counted. Edit the number to keep yours. **Use booking count** lets a later refresh replace it again. An optional breakdown, up to 80 characters, appears in smaller type under that number. Leave it blank to show the number alone. The share card keeps the short count.
 - Video count is prefilled from the Prima Visual Edit database, read-only, for the Notion client linked on the roster. Delivered means Completed, Sent for Approval, or Client Revision. The year is Date Shot, or Completed Date when Date Shot is empty. If a type property exists (Type, Video Type, Format, and similar), reels and walkthroughs are split out. A few videos may be missing from Notion, so check the list before publishing. **Refresh counts** reads Notion again and updates only the numbers you have not locked.
 - Top video is a pick list of those delivered videos (title, date, type, link when the database has one). Notion links stay on the staff page. Clearing the title hides that slide. A thumbnail can be an https image. A YouTube link is turned into that video’s still, and a Vimeo link is looked up the same way. With no image, the share card leaves the picture off.

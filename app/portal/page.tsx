@@ -44,13 +44,15 @@ export default async function PortalPage({
       loadVideoProgress(store, client).catch(() => null as VideoProgressItem[] | null),
       clientShouldSeeRatingPrompt(store, client.id).catch(() => false),
     ])
-    let wrapped: { year: number; href: string } | null = null
+    let wrapped: { year: number; href: string; clientId: number } | null = null
     if (primaWrappedEnabled() && client.active) {
       try {
         const recap = await store.getWrapped(client.id, WRAPPED_YEAR)
-        if (recap?.published) wrapped = { year: WRAPPED_YEAR, href: clientWrappedPath() }
+        if (recap?.published) {
+          wrapped = { year: WRAPPED_YEAR, href: clientWrappedPath(), clientId: client.id }
+        }
       } catch (error) {
-        console.error('Wrapped announcement skipped', error)
+        console.error('Wrapped prompt skipped', error)
       }
     }
     return <PortalHome view={view} briefs={briefs} videos={videos} askForRating={askForRating} wrapped={wrapped} />

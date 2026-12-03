@@ -255,7 +255,7 @@ export default function WrappedEditor({
           <p className="text-sm font-medium">{enabled ? 'Feature flag is on' : 'Feature flag is off'}</p>
           <p className="mt-1 text-sm text-brand-muted">
             {enabled
-              ? 'Published clients see the announcement on their portal and can open Wrapped.'
+              ? 'Published clients see a one-time pop-up, then the announcement bar, and can open Wrapped.'
               : 'Clients see no change. This page is the staff preview, and it works while the flag is off.'}
           </p>
           <p className="mt-3 text-sm">{notion.note}</p>

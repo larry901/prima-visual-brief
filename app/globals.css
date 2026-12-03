@@ -772,7 +772,8 @@ body:has(.hub-root) {
   text-align: left;
 }
 
-/* Prima Wrapped announcement. Story styles live in app/portal/wrapped/wrapped.css. */
+/* Prima Wrapped announcement bar. Story styles live in app/portal/wrapped/wrapped.css.
+   Gold #B0892F is the pop-up; the bar keeps the portal green. */
 .wrapped-announce {
   display: flex;
   align-items: center;
@@ -789,16 +790,122 @@ body:has(.hub-root) {
   letter-spacing: 0.02em;
   text-decoration: none;
 }
-.wrapped-announce button {
-  background: transparent;
+.wrapped-announce a:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+.wrapped-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+  background: rgba(0, 0, 0, 0.78);
+}
+.wrapped-modal {
+  position: relative;
+  width: min(100%, 390px);
+  max-height: min(92dvh, 640px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 56px 22px 18px;
+  text-align: center;
   color: #ffffff;
-  border: 0;
+  background:
+    radial-gradient(90% 55% at 50% 100%, rgba(176, 137, 47, 0.28), transparent 62%),
+    #000000;
+  border: 1px solid #B0892F;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+}
+.portal .wrapped-modal h2 {
+  margin: 0;
+  color: #ffffff;
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  font-size: 1.7rem;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.wrapped-modal-kicker {
+  margin: 0 0 12px;
+  color: #B0892F;
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.wrapped-modal-rule {
+  width: 42px;
+  height: 2px;
+  margin: 16px auto 0;
+  background: var(--portal-accent);
+}
+.wrapped-modal-copy {
+  margin: 14px 0 0;
+  color: #ffffff;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+.wrapped-modal-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 22px;
+  min-height: 48px;
+  padding: 14px 16px;
+  background: #B0892F;
+  color: #000000;
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  font-family: Montserrat, Inter, sans-serif;
-  font-weight: 700;
+  text-decoration: none;
+}
+.wrapped-modal-later {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  min-height: 48px;
+  padding: 12px 8px;
+  background: transparent;
+  border: 0;
+  color: #ffffff;
+  font-size: 0.95rem;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--portal-accent-text);
   cursor: pointer;
-  min-height: 44px;
-  padding: 0 4px;
+}
+.wrapped-modal-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.wrapped-modal-close:focus-visible,
+.wrapped-modal-open:focus-visible,
+.wrapped-modal-later:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+@media (min-width: 760px) {
+  .wrapped-modal {
+    width: min(100%, 420px);
+    padding: 60px 32px 22px;
+  }
+  .portal .wrapped-modal h2 { font-size: 2.15rem; }
 }

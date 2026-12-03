@@ -18,6 +18,9 @@ import {
   parseWrappedStats,
   primaWrappedEnabled,
   publicShareVisible,
+  wrappedModalHeadline,
+  wrappedModalSeenKey,
+  wrappedPromptChoice,
   serializeWrappedStats,
   thumbnailFromLink,
   slidesFromFields,
@@ -107,6 +110,27 @@ describe('Prima Wrapped flag', () => {
     assert.equal(clientMayOpenWrapped({ enabled: true, published: true, active: true }), true)
     assert.equal(publicShareVisible({ enabled: true, published: true, active: true }), true)
     assert.equal(publicShareVisible({ enabled: false, published: true, active: true }), false)
+  })
+})
+
+describe('Wrapped portal prompt', () => {
+  it('shows the pop-up until this client has seen it, then the bar', () => {
+    assert.equal(wrappedPromptChoice(null), 'modal')
+    assert.equal(wrappedPromptChoice(''), 'modal')
+    assert.equal(wrappedPromptChoice('0'), 'modal')
+    assert.equal(wrappedPromptChoice('1'), 'bar')
+  })
+
+  it('keys the seen flag per client and year', () => {
+    assert.equal(wrappedModalSeenKey(4, 2026), 'prima-wrapped-modal-seen-4-2026')
+    assert.notEqual(wrappedModalSeenKey(4, 2026), wrappedModalSeenKey(9, 2026))
+    assert.notEqual(wrappedModalSeenKey(4, 2026), wrappedModalSeenKey(4, 2027))
+  })
+
+  it('uses the first name in the pop-up headline when one is on file', () => {
+    assert.equal(wrappedModalHeadline('Maya', 2026), 'Maya, your 2026 Wrapped is here')
+    assert.equal(wrappedModalHeadline('  ', 2026), 'Your 2026 Wrapped is here')
+    assert.equal(wrappedModalHeadline('', WRAPPED_YEAR), 'Your 2026 Wrapped is here')
   })
 })
 
