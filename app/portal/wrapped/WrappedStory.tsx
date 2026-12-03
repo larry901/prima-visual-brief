@@ -206,7 +206,9 @@ function themeFor(slide: WrappedSlide): string {
 
 function slideText(slide: WrappedSlide): string {
   if (slide.kind === 'intro') return `${slide.clientName}. ${slide.headline}`
-  if (slide.kind === 'stat') return `${slide.kicker}. ${slide.value}. ${slide.label}`
+  if (slide.kind === 'stat') {
+    return `${slide.kicker}. ${slide.value}. ${slide.label}${slide.detail ? `. ${slide.detail}` : ''}`
+  }
   if (slide.kind === 'neighborhoods') return `${slide.title}. ${slide.items.join(', ')}`
   if (slide.kind === 'video') return slide.title
   if (slide.kind === 'result') return slide.line
@@ -277,6 +279,7 @@ function SlideView({ slide, example }: { slide: WrappedSlide; example: boolean }
         {numeric ? <CountUp value={slide.value} /> : slide.value}
       </p>
       <p className="wrapped-label wrapped-rise">{slide.label}</p>
+      {slide.detail ? <p className="wrapped-detail wrapped-rise">{slide.detail}</p> : null}
     </div>
   )
 }

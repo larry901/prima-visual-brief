@@ -317,6 +317,15 @@
   letter-spacing: -0.03em;
   max-width: 16ch;
 }
+.wrapped-detail {
+  margin: 2px 0 0;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 1.05rem;
+  font-size: clamp(0.95rem, 4.2cqi, 1.2rem);
+  line-height: 1.35;
+  max-width: 24ch;
+  text-align: center;
+}
 .wrapped-award {
   margin: 0;
   color: var(--gold);

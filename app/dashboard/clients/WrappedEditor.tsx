@@ -232,6 +232,15 @@ export default function WrappedEditor({
             }}
             resetLabel="Use booking count"
           />
+          <Field label="Shoots breakdown (optional)" hint="Shown under the shoots number. Leave blank to hide it.">
+            <input
+              className="input"
+              value={fields.shootsDetail}
+              maxLength={80}
+              placeholder="15 as a team, 10 solo"
+              onChange={(event) => update({ shootsDetail: event.target.value })}
+            />
+          </Field>
           <CountField
             label="Videos delivered"
             hint={

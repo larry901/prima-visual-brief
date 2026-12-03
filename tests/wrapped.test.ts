@@ -10,6 +10,7 @@ import {
   classifyVideoType,
   clientMayOpenWrapped,
   countYearShoots,
+  emptyWrappedStats,
   fieldsFromRecord,
   fillUnlocked,
   listingDrafts,
@@ -19,6 +20,7 @@ import {
   publicShareVisible,
   serializeWrappedStats,
   thumbnailFromLink,
+  slidesFromFields,
   slidesFromStats,
   summarizeWrappedEdits,
   videoEmbed,
@@ -312,12 +314,16 @@ describe('Wrapped slides', () => {
       'message',
       'share',
     ])
+    const shootsSlide = full.find((slide) => slide.id === 'shoots')
+    assert.equal(shootsSlide?.kind, 'stat')
+    if (shootsSlide?.kind === 'stat') assert.equal(shootsSlide.detail, '9 as a team, 5 solo')
     const ending = full[full.length - 1]
     assert.equal(ending.kind, 'share')
     if (ending.kind === 'share') {
       assert.equal(ending.shareUrl, 'https://example.com/wrapped/reyes-home-group')
       assert.equal(ending.thumbnailUrl, '/wrapped/example-hero.jpg')
       assert.deepEqual(ending.stats.map((stat) => stat.label), ['shoots', 'videos', 'filmed'])
+      assert.equal(JSON.stringify(ending).includes('as a team'), false)
     }
     const pack = full.find((slide) => slide.id === 'top-listings')
     assert.equal(pack?.kind, 'pack')
@@ -441,6 +447,143 @@ describe('Wrapped top listings', () => {
     const drafts = listingDrafts(parsed.topListings.slice(0, 2))
     assert.equal(drafts.length, 5)
     assert.equal(drafts[2]?.title, '')
+  })
+})
+
+describe('Wrapped shoots breakdown', () => {
+  it('treats a missing breakdown as blank and clips a long one', () => {
+    assert.equal(emptyWrappedStats().shootsDetail, '')
+    assert.equal(parseWrappedStats({ shoots: 25, shootsOverridden: true }).shootsDetail, '')
+    assert.equal(parseWrappedStats('{"shoots":14}').shootsDetail, '')
+    assert.equal(parseWrappedStats({ shootsDetail: `  ${'a'.repeat(90)}  ` }).shootsDetail, 'a'.repeat(80))
+    assert.equal(parseWrappedStats({ shootsDetail: '   ' }).shootsDetail, '')
+
+    const saved = parseWrappedSave({
+      published: false,
+      headline: '',
+      awardText: '',
+      videoMessageUrl: '',
+      shoots: '25',
+      shootsDetail: '  15 as a team, 10 solo  ',
+      videosDelivered: '',
+      reels: '',
+      walkthroughs: '',
+      neighborhoods: '',
+      topVideoTitle: '',
+      topVideoDetail: '',
+      topVideoThumbnail: '',
+      listingsFilmed: '',
+      locks: { shoots: true, videosDelivered: false, reels: false, walkthroughs: false, topVideo: false },
+    })
+    assert.equal(saved.ok, true)
+    if (saved.ok) assert.equal(saved.value.stats.shootsDetail, '15 as a team, 10 solo')
+
+    const omitted = parseWrappedSave({
+      published: false,
+      headline: '',
+      awardText: '',
+      videoMessageUrl: '',
+      shoots: '25',
+      videosDelivered: '',
+      reels: '',
+      walkthroughs: '',
+      neighborhoods: '',
+      topVideoTitle: '',
+      topVideoDetail: '',
+      topVideoThumbnail: '',
+      listingsFilmed: '',
+      locks: { shoots: true, videosDelivered: false, reels: false, walkthroughs: false, topVideo: false },
+    })
+    assert.equal(omitted.ok, true)
+    if (omitted.ok) assert.equal(omitted.value.stats.shootsDetail, '')
+
+    const tooLong = parseWrappedSave({
+      published: false,
+      headline: '',
+      awardText: '',
+      videoMessageUrl: '',
+      shoots: '25',
+      shootsDetail: `  ${'b'.repeat(90)}`,
+      videosDelivered: '',
+      reels: '',
+      walkthroughs: '',
+      neighborhoods: '',
+      topVideoTitle: '',
+      topVideoDetail: '',
+      topVideoThumbnail: '',
+      listingsFilmed: '',
+      locks: { shoots: false, videosDelivered: false, reels: false, walkthroughs: false, topVideo: false },
+    })
+    assert.equal(tooLong.ok, true)
+    if (tooLong.ok) assert.equal(tooLong.value.stats.shootsDetail, 'b'.repeat(80))
+  })
+
+  it('shows the breakdown under the shoots number and leaves a blank one off the slide', () => {
+    const shown = slidesFromStats({
+      year: WRAPPED_YEAR,
+      clientName: WRAPPED_EXAMPLE.name,
+      company: WRAPPED_EXAMPLE.company,
+      headline: '',
+      awardText: '',
+      videoMessageUrl: null,
+      stats: { ...emptyWrappedStats(), shoots: 25, shootsDetail: '15 as a team, 10 solo' },
+      shareUrl: null,
+    })
+    const shoots = shown.find((slide) => slide.id === 'shoots')
+    assert.equal(shoots?.kind, 'stat')
+    if (shoots?.kind === 'stat') {
+      assert.equal(shoots.value, '25')
+      assert.equal(shoots.label, 'shoots together')
+      assert.equal(shoots.detail, '15 as a team, 10 solo')
+    }
+    const share = shown.find((slide) => slide.id === 'share')
+    assert.equal(share?.kind, 'share')
+    if (share?.kind === 'share') assert.equal(JSON.stringify(share).includes('15 as a team'), false)
+
+    const hidden = slidesFromStats({
+      year: WRAPPED_YEAR,
+      clientName: WRAPPED_EXAMPLE.name,
+      company: WRAPPED_EXAMPLE.company,
+      headline: '',
+      awardText: '',
+      videoMessageUrl: null,
+      stats: { ...emptyWrappedStats(), shoots: 25, shootsDetail: '   ' },
+      shareUrl: null,
+    })
+    const plain = hidden.find((slide) => slide.id === 'shoots')
+    assert.equal(plain?.kind, 'stat')
+    if (plain?.kind === 'stat') assert.equal(plain.detail, undefined)
+  })
+
+  it('keeps a saved breakdown in the editor fields', () => {
+    const saved = exampleWrappedRecord()
+    saved.stats.shootsDetail = '9 as a team, 5 solo'
+    const fields = fieldsFromRecord(saved, {
+      shoots: 14,
+      videosDelivered: 22,
+      reels: 9,
+      walkthroughs: 11,
+      typeFieldFound: true,
+    })
+    assert.equal(fields.shootsDetail, '9 as a team, 5 solo')
+    const preview = slidesFromFields({
+      year: WRAPPED_YEAR,
+      clientName: WRAPPED_EXAMPLE.name,
+      company: WRAPPED_EXAMPLE.company,
+      fields,
+      shareUrl: null,
+    })
+    const previewShoots = preview.find((slide) => slide.id === 'shoots')
+    assert.equal(previewShoots?.kind, 'stat')
+    if (previewShoots?.kind === 'stat') assert.equal(previewShoots.detail, '9 as a team, 5 solo')
+    const cleared = fieldsFromRecord(null, {
+      shoots: 14,
+      videosDelivered: null,
+      reels: null,
+      walkthroughs: null,
+      typeFieldFound: false,
+    })
+    assert.equal(cleared.shootsDetail, '')
   })
 })
 
