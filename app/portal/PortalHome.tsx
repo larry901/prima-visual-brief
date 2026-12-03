@@ -2,7 +2,7 @@ import Countdown from './Countdown'
 import RatingPrompt from './RatingPrompt'
 import SignOutButton from './SignOutButton'
 import VideoProgress from './VideoProgress'
-import WrappedAnnouncement from './wrapped/WrappedAnnouncement'
+import WrappedPrompt from './wrapped/WrappedPrompt'
 import type { PortalBriefCard } from '@/lib/brief-service'
 import type { VideoProgressItem } from '@/lib/portal/video-progress'
 import { shootsPerMonthLabel, type PortalView } from '@/lib/portal/view'
@@ -18,14 +18,21 @@ export default function PortalHome({
   briefs: PortalBriefCard[]
   videos: VideoProgressItem[] | null
   askForRating: boolean
-  wrapped?: { year: number; href: string } | null
+  wrapped?: { year: number; href: string; clientId: number } | null
 }) {
   const firstName = view.name.split(/\s+/)[0] || view.name
 
   return (
     <main className="portal-shell">
       <RatingPrompt initiallyOpen={askForRating} />
-      {wrapped && <WrappedAnnouncement year={wrapped.year} href={wrapped.href} />}
+      {wrapped && (
+        <WrappedPrompt
+          year={wrapped.year}
+          href={wrapped.href}
+          clientId={wrapped.clientId}
+          firstName={firstName}
+        />
+      )}
       <header className="portal-top">
         <p className="portal-wordmark">Prima Visual</p>
         <SignOutButton />

@@ -8,6 +8,9 @@ export const WRAPPED_YEAR = 2026
 
 export const WRAPPED_ANNOUNCEMENT = '🎉 Your 2026 Prima Wrapped is here'
 
+/** One line under the pop-up headline. */
+export const WRAPPED_MODAL_COPY = 'A look back at the year we filmed together.'
+
 /**
  * Off unless this is exactly `true`. Production stays off until the variable is set there.
  * Staff preview does not consult this.
@@ -18,8 +21,19 @@ export function primaWrappedEnabled(
   return env.PRIMA_WRAPPED_ENABLED === 'true'
 }
 
-export function wrappedDismissKey(year: number = WRAPPED_YEAR): string {
-  return `prima-wrapped-dismissed-${year}`
+/** Set after this client dismisses the pop-up or opens Wrapped from it. Then the bar stays. */
+export function wrappedModalSeenKey(clientId: number, year: number = WRAPPED_YEAR): string {
+  return `prima-wrapped-modal-seen-${clientId}-${year}`
+}
+
+/** The pop-up is once per client. After that, the announcement bar is the way back. */
+export function wrappedPromptChoice(seen: string | null): 'modal' | 'bar' {
+  return seen === '1' ? 'bar' : 'modal'
+}
+
+export function wrappedModalHeadline(firstName: string, year: number = WRAPPED_YEAR): string {
+  const name = firstName.trim()
+  return name ? `${name}, your ${year} Wrapped is here` : `Your ${year} Wrapped is here`
 }
 
 export function clientMayOpenWrapped(args: { enabled: boolean; published: boolean; active: boolean }): boolean {

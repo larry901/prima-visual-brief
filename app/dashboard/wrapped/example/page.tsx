@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
-import WrappedAnnouncement from '@/app/portal/wrapped/WrappedAnnouncement'
+import WrappedPrompt from '@/app/portal/wrapped/WrappedPrompt'
 import WrappedStory from '@/app/portal/wrapped/WrappedStory'
 import { isAuthenticated } from '@/lib/auth'
 import { slidesFromStats, WRAPPED_YEAR } from '@/lib/portal/wrapped'
@@ -31,11 +31,18 @@ export default async function WrappedExamplePage({
     shareUrl: 'https://example.com/wrapped/reyes-home-group',
   })
 
-  if (searchParams.view === 'bar') {
+  if (searchParams.view === 'bar' || searchParams.view === 'modal' || searchParams.view === 'prompt') {
+    const force = searchParams.view === 'bar' ? 'bar' : searchParams.view === 'modal' ? 'modal' : undefined
     return (
       <div className="portal">
         <main className="portal-shell">
-          <WrappedAnnouncement year={WRAPPED_YEAR} href="/portal/wrapped" persist={false} />
+          <WrappedPrompt
+            year={WRAPPED_YEAR}
+            href="/portal/wrapped"
+            clientId={0}
+            firstName="Maya"
+            force={force}
+          />
           <header className="portal-top">
             <p className="portal-wordmark">Prima Visual</p>
           </header>
