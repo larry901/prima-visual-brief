@@ -30,6 +30,14 @@ export function publicShareVisible(args: { enabled: boolean; published: boolean;
   return clientMayOpenWrapped(args)
 }
 
+/** One card in the optional Top 5 pack. Views is display text, such as "48.2K". */
+export interface WrappedTopListing {
+  title: string
+  views: string
+  /** https image, a YouTube/Vimeo link, or a same-site path. Empty means no photo. */
+  thumbnail: string
+}
+
 export interface WrappedStats {
   shoots: number | null
   shootsOverridden: boolean
@@ -46,6 +54,8 @@ export interface WrappedStats {
   topVideoThumbnail: string
   topVideoOverridden: boolean
   listingsFilmed: number | null
+  /** Missing on older rows. Empty hides the Top 5 slide. */
+  topListings: WrappedTopListing[]
 }
 
 export interface WrappedRecord {
@@ -91,6 +101,7 @@ export interface WrappedEditorFields {
   topVideoDetail: string
   topVideoThumbnail: string
   listingsFilmed: string
+  topListings: WrappedTopListing[]
   locks: WrappedLocks
 }
 
@@ -118,6 +129,7 @@ export function emptyWrappedStats(): WrappedStats {
     topVideoThumbnail: '',
     topVideoOverridden: false,
     listingsFilmed: null,
+    topListings: [],
   }
 }
 
@@ -150,6 +162,64 @@ function textList(value: unknown, max: number, lineMax: number): string[] {
   return items
 }
 
+const TOP_LISTING_LIMIT = 5
+
+function listingImageOk(value: string): boolean {
+  if (!value) return true
+  if (value.startsWith('/') && !value.startsWith('//')) return true
+  return httpsUrl(value) != null
+}
+
+function cleanLine(value: unknown, max: number): string {
+  return clip(value, max).replace(/\s+/g, ' ')
+}
+
+/** Older rows have no list. A bad image is dropped; the card can still show the title. */
+function topListingsFrom(value: unknown): WrappedTopListing[] {
+  const parsed = readTopListings(value, false)
+  return parsed.ok ? parsed.value : []
+}
+
+function readTopListings(
+  value: unknown,
+  strict: boolean,
+): { ok: true; value: WrappedTopListing[] } | { ok: false; error: string } {
+  if (value == null) return { ok: true, value: [] }
+  if (!Array.isArray(value)) {
+    if (strict) return { ok: false, error: 'Top listings must be a list.' }
+    return { ok: true, value: [] }
+  }
+  const items: WrappedTopListing[] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const record = entry as Record<string, unknown>
+    const title = cleanLine(record.title, 80)
+    if (!title) continue
+    const thumbnail = cleanLine(record.thumbnail, 500)
+    if (strict && thumbnail && !listingImageOk(thumbnail)) {
+      return { ok: false, error: 'A top listing image must be an https link, or a YouTube or Vimeo link.' }
+    }
+    items.push({
+      title,
+      views: cleanLine(record.views, 24),
+      thumbnail: listingImageOk(thumbnail) ? thumbnail : '',
+    })
+    if (items.length >= TOP_LISTING_LIMIT) break
+  }
+  return { ok: true, value: items }
+}
+
+/** Five editor rows. Blank rows are skipped when the story is built. */
+export function listingDrafts(items: WrappedTopListing[] | undefined): WrappedTopListing[] {
+  const slots = (items ?? []).slice(0, TOP_LISTING_LIMIT).map((item) => ({
+    title: item.title,
+    views: item.views,
+    thumbnail: item.thumbnail,
+  }))
+  while (slots.length < TOP_LISTING_LIMIT) slots.push({ title: '', views: '', thumbnail: '' })
+  return slots
+}
+
 /** Accepts stored JSON, a parsed object, or garbage from an older row. */
 export function parseWrappedStats(value: unknown): WrappedStats {
   const empty = emptyWrappedStats()
@@ -180,6 +250,7 @@ export function parseWrappedStats(value: unknown): WrappedStats {
     topVideoThumbnail: typeof record.topVideoThumbnail === 'string' ? record.topVideoThumbnail.trim().slice(0, 500) : '',
     topVideoOverridden: record.topVideoOverridden === true,
     listingsFilmed: countOrNull(record.listingsFilmed) ?? legacyFilmedCount(record),
+    topListings: topListingsFrom(record.topListings),
   }
 }
 
@@ -402,6 +473,7 @@ export function fieldsFromRecord(record: WrappedRecord | null, suggestion: Wrapp
     topVideoDetail: stats.topVideoDetail,
     topVideoThumbnail: stats.topVideoThumbnail,
     listingsFilmed: countText(stats.listingsFilmed),
+    topListings: listingDrafts(stats.topListings),
     locks,
   }
 }
@@ -462,6 +534,8 @@ export function parseWrappedSave(body: unknown): { ok: true; value: WrappedDraft
   }
   const filmed = parseCountField(record.listingsFilmed, 'Listings filmed')
   if (!filmed.ok) return filmed
+  const listings = readTopListings(record.topListings, true)
+  if (!listings.ok) return listings
   const thumbnail = clip(record.topVideoThumbnail, 500)
   if (thumbnail && !httpsUrl(thumbnail) && !(thumbnail.startsWith('/') && !thumbnail.startsWith('//'))) {
     return { ok: false, error: 'The top-video thumbnail must be an https link, or a YouTube or Vimeo link.' }
@@ -493,6 +567,7 @@ export function parseWrappedSave(body: unknown): { ok: true; value: WrappedDraft
         topVideoThumbnail: thumbnail,
         topVideoOverridden: locks.topVideo,
         listingsFilmed: filmed.value,
+        topListings: listings.value,
       },
     },
   }
@@ -518,7 +593,17 @@ export type WrappedSlide =
       headline: string
       stats: { value: string; label: string }[]
     }
-  | { id: string; kind: 'stat'; kicker: string; value: string; label: string; detail?: string }
+  | { id: string; kind: 'stat'; kicker: string; value: string; label: string; detail?: string; imageUrl?: string | null }
+  | {
+      id: string
+      kind: 'pack'
+      year: number
+      clientName: string
+      company: string
+      title: string
+      subtitle: string
+      items: { rank: string; title: string; views: string; imageUrl: string | null }[]
+    }
   | { id: string; kind: 'neighborhoods'; kicker: string; title: string; items: string[] }
   | { id: string; kind: 'video'; kicker: string; title: string; videoUrl: string }
   | { id: string; kind: 'result'; filmed: number; line: string }
@@ -552,6 +637,7 @@ export interface WrappedSlideInput {
   topVideoDetail: string
   topVideoThumbnail: string
   listingsFilmed: number | null
+  topListings?: WrappedTopListing[]
   shareUrl: string | null
 }
 
@@ -636,6 +722,19 @@ export function buildWrappedSlides(input: WrappedSlideInput): WrappedSlide[] {
       items: neighborhoods,
     })
   }
+  const pack = packCards(input.topListings)
+  if (pack.length > 0) {
+    slides.push({
+      id: 'top-listings',
+      kind: 'pack',
+      year: input.year,
+      clientName: input.clientName.trim() || 'Client',
+      company: input.company.trim(),
+      title: pack.length === 1 ? 'Top listing' : `Top ${pack.length} Listings`,
+      subtitle: 'Rip open your pack',
+      items: pack,
+    })
+  }
   if (input.topVideoTitle.trim()) {
     slides.push({
       id: 'top-video',
@@ -643,6 +742,7 @@ export function buildWrappedSlides(input: WrappedSlideInput): WrappedSlide[] {
       kicker: 'Top video',
       value: input.topVideoTitle.trim(),
       label: input.topVideoDetail.trim() || 'The one to remember',
+      imageUrl: thumbnailFromLink(input.topVideoThumbnail),
     })
   }
   if (input.awardText.trim()) {
@@ -687,6 +787,18 @@ export function buildWrappedSlides(input: WrappedSlideInput): WrappedSlide[] {
   return slides
 }
 
+function packCards(listings: WrappedTopListing[] | undefined) {
+  return (listings ?? [])
+    .filter((item) => item.title.trim())
+    .slice(0, TOP_LISTING_LIMIT)
+    .map((item, index) => ({
+      rank: String(index + 1).padStart(2, '0'),
+      title: item.title.trim(),
+      views: item.views.trim(),
+      imageUrl: thumbnailFromLink(item.thumbnail),
+    }))
+}
+
 function wholeCount(value: number | null | undefined): number | null {
   if (value == null || !Number.isInteger(value) || value < 0 || value > 9999) return null
   return value
@@ -719,6 +831,7 @@ export function slidesFromStats(args: {
     topVideoDetail: args.stats.topVideoDetail,
     topVideoThumbnail: args.stats.topVideoThumbnail,
     listingsFilmed: args.stats.listingsFilmed,
+    topListings: args.stats.topListings,
     shareUrl: args.shareUrl,
   })
 }
@@ -757,6 +870,7 @@ export function slidesFromFields(args: {
     topVideoDetail: args.fields.topVideoDetail,
     topVideoThumbnail: args.fields.topVideoThumbnail,
     listingsFilmed: blankableCount(args.fields.listingsFilmed),
+    topListings: args.fields.topListings,
     shareUrl: args.shareUrl,
   })
 }

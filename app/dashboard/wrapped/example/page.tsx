@@ -55,6 +55,7 @@ export default async function WrappedExamplePage({
       <WrappedStory
         slides={slides}
         layout="screen"
+        example
         autoAdvance={searchParams.still !== '1'}
         initialSlide={Number.isFinite(slide) ? slide : 0}
         exitHref="/dashboard/clients"

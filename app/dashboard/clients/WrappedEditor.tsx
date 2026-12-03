@@ -10,6 +10,7 @@ import {
   slidesFromFields,
   thumbnailFromLink,
   vimeoVideoId,
+  type WrappedTopListing,
   type WrappedEditorFields,
   type WrappedNotionSummary,
   type WrappedRecord,
@@ -123,29 +124,43 @@ export default function WrappedEditor({
     }))
   }
 
-  const applyThumbnail = async () => {
-    const raw = fields.topVideoThumbnail.trim()
-    const still = thumbnailFromLink(raw)
-    if (still && still !== raw) {
-      update({ topVideoThumbnail: still })
-      return
-    }
-    const vimeoId = vimeoVideoId(raw)
-    if (!vimeoId) return
+  const resolveStill = async (raw: string): Promise<string | null> => {
+    const trimmed = raw.trim()
+    const still = thumbnailFromLink(trimmed)
+    if (still && still !== trimmed) return still
+    const vimeoId = vimeoVideoId(trimmed)
+    if (!vimeoId) return null
     try {
-      const response = await fetch(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(raw)}`)
-      if (!response.ok) return
+      const response = await fetch(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(trimmed)}`)
+      if (!response.ok) return null
       const data = (await response.json()) as { thumbnail_url?: unknown }
-      if (typeof data.thumbnail_url === 'string' && data.thumbnail_url.startsWith('https://')) {
-        update({ topVideoThumbnail: data.thumbnail_url })
-      }
+      if (typeof data.thumbnail_url === 'string' && data.thumbnail_url.startsWith('https://')) return data.thumbnail_url
     } catch {
-      // The summary card leaves the thumbnail off when a still cannot be made.
+      // The card leaves the photo off when a still cannot be made.
     }
+    return null
+  }
+
+  const applyThumbnail = async () => {
+    const still = await resolveStill(fields.topVideoThumbnail)
+    if (still) update({ topVideoThumbnail: still })
+  }
+
+  const setListing = (index: number, patch: Partial<WrappedTopListing>) => {
+    setFields((current) => ({
+      ...current,
+      topListings: current.topListings.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)),
+    }))
+  }
+
+  const applyListingStill = async (index: number) => {
+    const raw = fields.topListings[index]?.thumbnail ?? ''
+    const still = await resolveStill(raw)
+    if (still) setListing(index, { thumbnail: still })
   }
 
   return (
-    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div>
         <div className="card mb-6 p-5">
           <p className="text-sm font-medium">{enabled ? 'Feature flag is on' : 'Feature flag is off'}</p>
@@ -370,6 +385,45 @@ export default function WrappedEditor({
             )}
           </Field>
 
+          <fieldset className="space-y-3">
+            <legend className="text-sm font-medium">Top 5 listings</legend>
+            <p className="text-sm text-brand-muted">
+              Optional. Up to five cards: a title, a views line such as 48.2K, and an image. Blank rows are skipped.
+              An empty list hides the slide. Cards show rank, title, photo, and views only.
+            </p>
+            {fields.topListings.map((listing, index) => (
+              <div key={index} className="grid gap-2 sm:grid-cols-[auto_1fr_7rem]">
+                <span className="pt-2 text-sm font-medium text-brand-muted">{String(index + 1).padStart(2, '0')}</span>
+                <input
+                  className="input"
+                  value={listing.title}
+                  maxLength={80}
+                  placeholder="Listing title"
+                  aria-label={`Listing ${index + 1} title`}
+                  onChange={(event) => setListing(index, { title: event.target.value })}
+                />
+                <input
+                  className="input"
+                  value={listing.views}
+                  maxLength={24}
+                  placeholder="48.2K"
+                  aria-label={`Listing ${index + 1} views`}
+                  onChange={(event) => setListing(index, { views: event.target.value })}
+                />
+                <input
+                  className="input sm:col-start-2 sm:col-span-2"
+                  inputMode="url"
+                  value={listing.thumbnail}
+                  maxLength={500}
+                  placeholder="Image: https, YouTube, or Vimeo"
+                  aria-label={`Listing ${index + 1} image`}
+                  onChange={(event) => setListing(index, { thumbnail: event.target.value })}
+                  onBlur={() => { void applyListingStill(index) }}
+                />
+              </div>
+            ))}
+          </fieldset>
+
           <Field label="Listings filmed" hint="The Result slide reads “14 Filmed”. Leave blank to hide it.">
             <input className="input" inputMode="numeric" value={fields.listingsFilmed} onChange={(event) => update({ listingsFilmed: event.target.value })} />
           </Field>
@@ -450,7 +504,7 @@ export default function WrappedEditor({
 
       <div className="lg:sticky lg:top-6">
         <p className="mb-2 text-sm text-brand-muted">Preview updates as you type. Save before the client can see it.</p>
-        <div className="mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden bg-black">
+        <div className="mx-auto aspect-[9/16] w-full max-w-[360px] overflow-hidden rounded-[28px] bg-black">
           <WrappedStory slides={slides} layout="frame" autoAdvance={false} label={`${clientName} Wrapped preview`} />
         </div>
         <p className="mt-3 text-center text-sm">

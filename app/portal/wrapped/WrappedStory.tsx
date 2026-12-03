@@ -2,8 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { videoEmbed, type WrappedSlide } from '@/lib/portal/wrapped'
+import { wrappedDisplay, wrappedSans, wrappedScript } from './fonts'
+import './wrapped.css'
 
 const SLIDE_MS = 5600
+const HANDLE = '@prima.visual'
+
+const FAN = [
+  { tx: '0cqi', ty: '-12cqh', rot: '0deg', scale: '1', z: 5 },
+  { tx: '-22cqi', ty: '-2cqh', rot: '-8deg', scale: '0.84', z: 4 },
+  { tx: '22cqi', ty: '-2cqh', rot: '8deg', scale: '0.84', z: 4 },
+  { tx: '-36cqi', ty: '6cqh', rot: '-12deg', scale: '0.74', z: 3 },
+  { tx: '36cqi', ty: '6cqh', rot: '12deg', scale: '0.74', z: 2 },
+]
 
 export default function WrappedStory({
   slides,
@@ -12,6 +23,7 @@ export default function WrappedStory({
   initialSlide = 0,
   exitHref = null,
   label = 'Prima Wrapped',
+  example = false,
 }: {
   slides: WrappedSlide[]
   layout?: 'screen' | 'frame'
@@ -19,6 +31,8 @@ export default function WrappedStory({
   initialSlide?: number
   exitHref?: string | null
   label?: string
+  /** Staff example only. Real client stories leave this off. */
+  example?: boolean
 }) {
   const count = slides.length
   const [index, setIndex] = useState(() => clampIndex(initialSlide, count))
@@ -94,10 +108,12 @@ export default function WrappedStory({
     go(index + direction)
   }
 
+  const theme = themeFor(slide)
+
   return (
     <div
       ref={frameRef}
-      className={`wrapped-frame ${layout === 'frame' ? 'is-frame' : 'is-screen'}`}
+      className={`wrapped-frame ${wrappedDisplay.variable} ${wrappedSans.variable} ${wrappedScript.variable} ${layout === 'frame' ? 'is-frame' : 'is-screen'}${example ? ' is-example' : ''}`}
       role="region"
       aria-roledescription="story"
       aria-label={label}
@@ -132,8 +148,13 @@ export default function WrappedStory({
         ))}
       </div>
       <p className="sr-only">{`Slide ${index + 1} of ${count}. ${slideText(slide)}`}</p>
-      <div className={`wrapped-slide wrapped-slide-${slide.kind}`} key={slide.id}>
-        <SlideView slide={slide} />
+      <div className={`wrapped-slide theme-${theme}`} key={slide.id} data-slide={slide.id}>
+        <div className="wrapped-bg" aria-hidden="true">
+          <span className="orb orb-a" />
+          <span className="orb orb-b" />
+          <span className="streak" />
+        </div>
+        <SlideView slide={slide} example={example} />
       </div>
       <button
         type="button"
@@ -162,6 +183,7 @@ export default function WrappedStory({
           Close
         </a>
       )}
+      {example && <span className="wrapped-example-pill">Example data</span>}
     </div>
   )
 }
@@ -172,42 +194,49 @@ function clampIndex(index: number, count: number): number {
   return Math.min(count - 1, Math.max(0, Math.floor(index)))
 }
 
+function themeFor(slide: WrappedSlide): string {
+  if (slide.kind === 'intro') return 'intro'
+  if (slide.kind === 'pack') return 'pack'
+  if (slide.kind === 'share') return 'share'
+  if (slide.kind === 'neighborhoods') return 'places'
+  if (slide.kind === 'video') return 'message'
+  if (slide.kind === 'result') return 'result'
+  return slide.id
+}
+
 function slideText(slide: WrappedSlide): string {
   if (slide.kind === 'intro') return `${slide.clientName}. ${slide.headline}`
   if (slide.kind === 'stat') return `${slide.kicker}. ${slide.value}. ${slide.label}`
   if (slide.kind === 'neighborhoods') return `${slide.title}. ${slide.items.join(', ')}`
   if (slide.kind === 'video') return slide.title
   if (slide.kind === 'result') return slide.line
+  if (slide.kind === 'pack') {
+    return `${slide.title}. ${slide.items.map((item) => `${item.rank} ${item.title} ${item.views}`).join('. ')}`
+  }
   return `${slide.clientName}. ${slide.stats.map((stat) => `${stat.value} ${stat.label}`).join('. ')}`
 }
 
-function SlideView({ slide }: { slide: WrappedSlide }) {
+function SlideView({ slide, example }: { slide: WrappedSlide; example: boolean }) {
   if (slide.kind === 'intro') {
     return (
       <div className="wrapped-copy wrapped-copy-intro">
-        <p className="wrapped-brand">Prima Visual</p>
-        <p className="wrapped-kicker">{slide.year}</p>
-        <h1>{slide.clientName}</h1>
-        {slide.company && <p className="wrapped-company">{slide.company}</p>}
-        <p className="wrapped-headline">{slide.headline}</p>
-        {slide.stats.length > 0 && (
-          <ul className="wrapped-intro-stats">
-            {slide.stats.map((stat) => (
-              <li key={`${stat.label}-${stat.value}`}>
-                <strong>{stat.value}</strong>
-                <span>{stat.label}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <p className="wrapped-kicker wrapped-rise">
+          <span>Prima</span>
+          <span className="wrapped-script-inline">Wrapped</span>
+          <span>{slide.year}</span>
+        </p>
+        <h1 className="wrapped-name wrapped-gradient wrapped-rise">{slide.clientName}</h1>
+        {slide.company && <p className="wrapped-company wrapped-rise">{slide.company}</p>}
+        <p className="wrapped-headline wrapped-rise">{slide.headline}</p>
+        {slide.stats.length > 0 && <StatsRow stats={slide.stats} className="wrapped-intro-stats wrapped-rise" />}
       </div>
     )
   }
   if (slide.kind === 'neighborhoods') {
     return (
       <div className="wrapped-copy">
-        <p className="wrapped-kicker">{slide.kicker}</p>
-        <h2>{slide.title}</h2>
+        <p className="wrapped-kicker wrapped-rise">{slide.kicker}</p>
+        <h2 className="wrapped-gradient wrapped-rise">{slide.title}</h2>
         <ul className="wrapped-places">
           {slide.items.map((item) => (
             <li key={item}>{item}</li>
@@ -219,31 +248,177 @@ function SlideView({ slide }: { slide: WrappedSlide }) {
   if (slide.kind === 'video') {
     return (
       <div className="wrapped-copy wrapped-copy-video">
-        <p className="wrapped-kicker">{slide.kicker}</p>
-        <h2>{slide.title}</h2>
+        <p className="wrapped-kicker wrapped-rise">{slide.kicker}</p>
+        <h2 className="wrapped-gradient wrapped-rise">{slide.title}</h2>
         <VideoMessage url={slide.videoUrl} />
       </div>
     )
   }
   if (slide.kind === 'result') {
     return (
-      <div className="wrapped-copy wrapped-copy-result">
-        <p className="wrapped-kicker">The result</p>
-        <p className="wrapped-result-line">{slide.line}</p>
+      <div className="wrapped-copy">
+        <p className="wrapped-kicker wrapped-rise">The result</p>
+        <p className="wrapped-value wrapped-rise" aria-hidden="true">
+          <CountUp value={String(slide.filmed)} />
+        </p>
+        <p className="wrapped-label wrapped-rise">Filmed</p>
       </div>
     )
   }
-  if (slide.kind === 'share') {
-    return <ShareCard slide={slide} />
-  }
-  const long = slide.value.length > 8 || /\s/.test(slide.value)
+  if (slide.kind === 'pack') return <PackSlide slide={slide} example={example} />
+  if (slide.kind === 'share') return <ShareCard slide={slide} example={example} />
+  const size = slide.value.length > 28 ? 'is-long' : slide.value.length > 8 || /\s/.test(slide.value) ? 'is-title' : ''
+  const numeric = /^\d+$/.test(slide.value)
   return (
     <div className="wrapped-copy">
-      <p className="wrapped-kicker">{slide.kicker}</p>
-      <p className={long ? 'wrapped-value is-long' : 'wrapped-value'}>{slide.value}</p>
-      <p className="wrapped-label">{slide.label}</p>
+      <p className="wrapped-kicker wrapped-rise">{slide.kicker}</p>
+      {slide.imageUrl && <Still src={slide.imageUrl} className="stat-still wrapped-rise" />}
+      <p className={`wrapped-value wrapped-rise ${size}`.trim()} aria-hidden="true">
+        {numeric ? <CountUp value={slide.value} /> : slide.value}
+      </p>
+      <p className="wrapped-label wrapped-rise">{slide.label}</p>
     </div>
   )
+}
+
+function StatsRow({ stats, className }: { stats: { value: string; label: string }[]; className: string }) {
+  return (
+    <ul className={className}>
+      {stats.map((stat) => (
+        <li key={`${stat.label}-${stat.value}`}>
+          <strong>
+            <CountUp value={stat.value} />
+          </strong>
+          <span>{stat.label}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function CountUp({ value }: { value: string }) {
+  const numeric = /^\d{1,4}$/.test(value)
+  const target = numeric ? Number(value) : 0
+  const [shown, setShown] = useState(numeric ? '0' : value)
+
+  useEffect(() => {
+    if (!numeric) {
+      setShown(value)
+      return
+    }
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    if (media.matches) {
+      setShown(String(target))
+      return
+    }
+    let frame = 0
+    const start = performance.now()
+    const duration = 1100
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration)
+      const eased = 1 - Math.pow(1 - t, 3)
+      setShown(String(Math.round(target * eased)))
+      if (t < 1) frame = window.requestAnimationFrame(tick)
+    }
+    frame = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(frame)
+  }, [numeric, target, value])
+
+  return <>{shown}</>
+}
+
+function PackSlide({ slide, example }: { slide: Extract<WrappedSlide, { kind: 'pack' }>; example: boolean }) {
+  return (
+    <div className="wrapped-copy wrapped-copy-pack">
+      <p className="wrapped-kicker wrapped-rise">
+        <span>Prima Wrapped</span>
+        <span>{slide.year}</span>
+      </p>
+      <h2 className="wrapped-gradient wrapped-rise">{slide.title}</h2>
+      <p className="wrapped-headline wrapped-rise">{slide.subtitle}</p>
+      <div className="pack-stage">
+        {slide.items.map((item, index) => {
+          const slot = FAN[index] ?? FAN[0]
+          const center = index === 0
+          const edge = index === 3 ? 'is-edge-left' : index === 4 ? 'is-edge-right' : ''
+          return (
+            <article
+              key={`${item.rank}-${item.title}`}
+              className={`pack-card ${edge}`.trim()}
+              style={{
+                ['--tx' as string]: slot.tx,
+                ['--ty' as string]: slot.ty,
+                ['--rot' as string]: slot.rot,
+                ['--scale' as string]: slot.scale,
+                ['--z' as string]: String(slot.z),
+                animationDelay: `${0.22 + index * 0.08}s`,
+              }}
+            >
+              <p className={`pack-rank tone-${index % 3}`}>{item.rank}</p>
+              <p className="pack-title">{item.title}</p>
+              <Photo src={item.imageUrl} />
+              {center && <ViewsLine views={item.views} prominent />}
+            </article>
+          )
+        })}
+        <div className="foil" aria-hidden="true">
+          <span className="foil-flap is-left" />
+          <span className="foil-flap is-right" />
+          <div className="foil-body">
+            <div className="foil-mark">
+              <p className="foil-prima">Prima</p>
+              <p className="foil-script">Wrapped</p>
+              <p className="foil-year">{slide.year}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <StoryFooter company={slide.company} clientName={slide.clientName} example={example} />
+    </div>
+  )
+}
+
+function ViewsLine({ views, prominent }: { views: string; prominent: boolean }) {
+  const text = views.trim()
+  if (!text) return null
+  const figure = text.replace(/\s*views?$/i, '').trim() || text
+  if (!prominent) return <p className="pack-views-mini">{figure}</p>
+  return (
+    <p className="pack-views">
+      <strong>{figure}</strong>
+      <span>views</span>
+    </p>
+  )
+}
+
+function Photo({ src }: { src: string | null }) {
+  const [failed, setFailed] = useState(false)
+  if (!src || failed) return <div className="pack-photo is-fallback" aria-hidden="true" />
+  return (
+    <div className="pack-photo">
+      {/* Staff and example images can come from any https host. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt="" onError={() => setFailed(true)} />
+    </div>
+  )
+}
+
+function Still({ src, className, caption }: { src: string; className: string; caption?: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return caption ? <p className="wrapped-award">{caption}</p> : null
+  const image = (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" onError={() => setFailed(true)} />
+  )
+  if (caption) {
+    return (
+      <figure className={className}>
+        {image}
+        <figcaption>{caption}</figcaption>
+      </figure>
+    )
+  }
+  return <div className={className}>{image}</div>
 }
 
 function VideoMessage({ url }: { url: string }) {
@@ -266,15 +441,7 @@ function VideoMessage({ url }: { url: string }) {
   return (
     <div className="wrapped-video">
       {embed.kind === 'file' ? (
-        <video
-          ref={videoRef}
-          src={embed.src}
-          muted
-          autoPlay
-          playsInline
-          loop
-          onError={() => setFailed(true)}
-        />
+        <video ref={videoRef} src={embed.src} muted autoPlay playsInline loop onError={() => setFailed(true)} />
       ) : (
         <iframe
           key={sound ? 'sound' : 'muted'}
@@ -291,40 +458,33 @@ function VideoMessage({ url }: { url: string }) {
   )
 }
 
-function ShareCard({ slide }: { slide: Extract<WrappedSlide, { kind: 'share' }> }) {
-  const [thumbFailed, setThumbFailed] = useState(false)
-  const showThumb = Boolean(slide.thumbnailUrl) && !thumbFailed
+function ShareCard({ slide, example }: { slide: Extract<WrappedSlide, { kind: 'share' }>; example: boolean }) {
   return (
     <div className="wrapped-copy wrapped-copy-share">
-      <div>
-        <p className="wrapped-brand">Prima Visual</p>
-        <p className="wrapped-kicker">{slide.year}</p>
-        <h2>{slide.clientName}</h2>
-        {slide.company && <p className="wrapped-company">{slide.company}</p>}
-        {slide.award && <p className="wrapped-award">{slide.award}</p>}
-      </div>
-      {showThumb ? (
-        <figure className="wrapped-thumb">
-          {/* Arbitrary staff image hosts. next/image would need each one listed in advance. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={slide.thumbnailUrl ?? ''} alt="" onError={() => setThumbFailed(true)} />
-          {slide.topVideoTitle && <figcaption>{slide.topVideoTitle}</figcaption>}
-        </figure>
-      ) : (
-        slide.topVideoTitle && <p className="wrapped-award">{slide.topVideoTitle}</p>
-      )}
-      {slide.stats.length > 0 && (
-        <ul className="wrapped-share-stats">
-          {slide.stats.map((stat) => (
-            <li key={`${stat.label}-${stat.value}`}>
-              <strong>{stat.value}</strong>
-              <span>{stat.label}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {slide.neighborhoods.length > 0 && <p className="wrapped-share-places">{slide.neighborhoods.join(' · ')}</p>}
+      <p className="wrapped-kicker wrapped-rise">
+        <span>Prima</span>
+        <span className="wrapped-script-inline">Wrapped</span>
+        <span>{slide.year}</span>
+      </p>
+      {slide.thumbnailUrl && <Still src={slide.thumbnailUrl} className="share-hero wrapped-rise" caption={slide.topVideoTitle || undefined} />}
+      {!slide.thumbnailUrl && slide.topVideoTitle && <p className="wrapped-award wrapped-rise">{slide.topVideoTitle}</p>}
+      <h2 className="wrapped-name wrapped-gradient wrapped-rise">{slide.clientName}</h2>
+      {slide.company && <p className="wrapped-company wrapped-rise">{slide.company}</p>}
+      {slide.award && <p className="wrapped-award wrapped-rise">{slide.award}</p>}
+      {slide.stats.length > 0 && <StatsRow stats={slide.stats} className="wrapped-share-stats wrapped-rise" />}
+      {slide.neighborhoods.length > 0 && <p className="wrapped-share-places wrapped-rise">{slide.neighborhoods.join('  ·  ')}</p>}
       {slide.shareUrl ? <ShareButton url={slide.shareUrl} /> : <p className="wrapped-body">Your share link is not ready yet.</p>}
+      <StoryFooter company={slide.company} clientName={slide.clientName} example={example} />
+    </div>
+  )
+}
+
+function StoryFooter({ company, clientName, example }: { company: string; clientName: string; example: boolean }) {
+  const line = [company, clientName, HANDLE].filter(Boolean).join('   ·   ')
+  return (
+    <div className="wrapped-footer-block wrapped-rise">
+      <p className="wrapped-footer">{line}</p>
+      {example && <p className="wrapped-example-note">Example data, not a real client</p>}
     </div>
   )
 }

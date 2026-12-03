@@ -12,9 +12,12 @@ import {
   countYearShoots,
   fieldsFromRecord,
   fillUnlocked,
+  listingDrafts,
   parseWrappedSave,
+  parseWrappedStats,
   primaWrappedEnabled,
   publicShareVisible,
+  serializeWrappedStats,
   thumbnailFromLink,
   slidesFromStats,
   summarizeWrappedEdits,
@@ -302,6 +305,7 @@ describe('Wrapped slides', () => {
       'reels',
       'walkthroughs',
       'neighborhoods',
+      'top-listings',
       'top-video',
       'award',
       'result',
@@ -312,8 +316,20 @@ describe('Wrapped slides', () => {
     assert.equal(ending.kind, 'share')
     if (ending.kind === 'share') {
       assert.equal(ending.shareUrl, 'https://example.com/wrapped/reyes-home-group')
-      assert.equal(ending.thumbnailUrl, '/wrapped/example-still.svg')
+      assert.equal(ending.thumbnailUrl, '/wrapped/example-hero.jpg')
       assert.deepEqual(ending.stats.map((stat) => stat.label), ['shoots', 'videos', 'filmed'])
+    }
+    const pack = full.find((slide) => slide.id === 'top-listings')
+    assert.equal(pack?.kind, 'pack')
+    if (pack?.kind === 'pack') {
+      assert.equal(pack.title, 'Top 5 Listings')
+      assert.deepEqual(
+        pack.items.map((item) => item.title),
+        ['Heights Bungalow', 'Montrose Townhome', 'Memorial Contemporary', 'Rice Military Loft', 'Garden Oaks Cottage'],
+      )
+      assert.equal(pack.items[0]?.views, '48.2K')
+      assert.equal(pack.items[0]?.imageUrl, '/wrapped/example-heights.jpg')
+      assert.equal(/sold|days on market/i.test(JSON.stringify(pack)), false)
     }
     const result = full.find((slide) => slide.id === 'result')
     assert.equal(result?.kind, 'result')
@@ -346,6 +362,85 @@ describe('Wrapped slides', () => {
     assert.match(vimeo?.src ?? '', /muted=1/)
     assert.equal(videoEmbed('http://example.com/larry.mp4'), null)
     assert.equal(videoEmbed('javascript:alert(1)'), null)
+  })
+})
+
+describe('Wrapped top listings', () => {
+  it('treats a missing list as empty and hides the slide', () => {
+    const legacy = parseWrappedStats({ shoots: 4, topVideoTitle: 'Dawn' })
+    assert.deepEqual(legacy.topListings, [])
+    assert.deepEqual(parseWrappedStats('{"shoots":2}').topListings, [])
+    const hidden = buildWrappedSlides(baseSlides({ shoots: 3 }))
+    assert.equal(hidden.some((slide) => slide.kind === 'pack'), false)
+  })
+
+  it('keeps up to five cards, drops blanks, and rejects a bad image', () => {
+    const parsed = parseWrappedStats({
+      topListings: [
+        { title: ' Heights Bungalow ', views: '48.2K', thumbnail: 'https://www.youtube.com/watch?v=abcdefghijk' },
+        { title: '   ', views: '1', thumbnail: 'nope' },
+        { title: 'Second', views: '12K views', thumbnail: '/wrapped/example-montrose.jpg' },
+        { title: 'Third', views: '9', thumbnail: '' },
+        { title: 'Fourth', views: '8', thumbnail: '' },
+        { title: 'Fifth', views: '7', thumbnail: '' },
+        { title: 'Sixth', views: '6', thumbnail: '' },
+      ],
+    })
+    assert.equal(parsed.topListings.length, 5)
+    assert.equal(parsed.topListings[0]?.title, 'Heights Bungalow')
+    assert.equal(parsed.topListings.some((item) => item.title === 'Sixth'), false)
+    const again = parseWrappedStats(serializeWrappedStats(parsed))
+    assert.deepEqual(again.topListings, parsed.topListings)
+    const slides = buildWrappedSlides(baseSlides({ topListings: parsed.topListings }))
+    const pack = slides.find((slide) => slide.kind === 'pack')
+    assert.equal(pack?.kind, 'pack')
+    if (pack?.kind === 'pack') {
+      assert.equal(pack.items[0]?.imageUrl, 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg')
+      assert.equal(/sold|days on market/i.test(JSON.stringify(pack)), false)
+    }
+    const bad = parseWrappedSave({
+      published: false,
+      headline: '',
+      awardText: '',
+      videoMessageUrl: '',
+      shoots: '',
+      videosDelivered: '',
+      reels: '',
+      walkthroughs: '',
+      neighborhoods: '',
+      topVideoTitle: '',
+      topVideoDetail: '',
+      topVideoThumbnail: '',
+      listingsFilmed: '',
+      topListings: [{ title: 'Heights Bungalow', views: '48.2K', thumbnail: 'not a url' }],
+      locks: { shoots: false, videosDelivered: false, reels: false, walkthroughs: false, topVideo: false },
+    })
+    assert.equal(bad.ok, false)
+    const saved = parseWrappedSave({
+      published: false,
+      headline: '',
+      awardText: '',
+      videoMessageUrl: '',
+      shoots: '4',
+      videosDelivered: '',
+      reels: '',
+      walkthroughs: '',
+      neighborhoods: '',
+      topVideoTitle: '',
+      topVideoDetail: '',
+      topVideoThumbnail: '',
+      listingsFilmed: '',
+      topListings: [{ title: 'Heights Bungalow', views: '48.2K', thumbnail: 'https://example.com/house.jpg' }],
+      locks: { shoots: true, videosDelivered: false, reels: false, walkthroughs: false, topVideo: false },
+    })
+    assert.equal(saved.ok, true)
+    if (saved.ok) {
+      assert.equal(saved.value.stats.topListings[0]?.title, 'Heights Bungalow')
+      assert.equal(saved.value.stats.topListings[0]?.views, '48.2K')
+    }
+    const drafts = listingDrafts(parsed.topListings.slice(0, 2))
+    assert.equal(drafts.length, 5)
+    assert.equal(drafts[2]?.title, '')
   })
 })
 
