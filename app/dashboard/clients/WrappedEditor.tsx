@@ -1053,7 +1053,7 @@ function VideoMessageField({
         <video
           key={preview}
           src={preview}
-          className="mt-3 aspect-video w-full max-w-xs rounded-lg border border-brand-border bg-black"
+          className="mt-3 block aspect-[9/16] w-[203px] max-h-[360px] max-w-full rounded-lg border border-brand-border bg-black object-cover"
           controls
           playsInline
           muted
