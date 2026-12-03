@@ -86,7 +86,8 @@ export function staffEditFromSnapshot(
 /**
  * Sent for Approval keeps videos whose Notion page was last edited within the window.
  * The Edit database stores Status, Date Shot, Client Due Date, and Completed Date.
- * It does not store when the status changed, so last_edited_time is the date we have.
+ * Wrapped also reads an optional type or link property when one of those names exists.
+ * The database does not store when the status changed, so last_edited_time is the date we have.
  * A row with no last-edited time is left out of that group. Every other status stays.
  */
 export function filterStaffEdits(edits: readonly StaffEdit[], today: string): StaffEdit[] {

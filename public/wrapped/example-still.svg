@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Example still">
+  <rect width="640" height="360" fill="#111111"/>
+  <rect x="36" y="28" width="568" height="304" fill="none" stroke="#435A57" stroke-width="8"/>
+  <path d="M180 250 L320 130 L460 250 Z" fill="#435A57"/>
+  <rect x="286" y="214" width="68" height="36" fill="#111111"/>
+  <text x="320" y="300" text-anchor="middle" fill="#839290" font-family="Montserrat, sans-serif" font-size="18" letter-spacing="4">EXAMPLE</text>
+</svg>

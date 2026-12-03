@@ -101,5 +101,10 @@ export function createFileStore(filePath: string): PortalStore {
     markGoogleReviewClicked: (clientId, ratingId, atIso) =>
       run((store) => store.markGoogleReviewClicked(clientId, ratingId, atIso)),
     listClientRatings: () => run((store) => store.listClientRatings()),
+    getWrapped: (clientId, year) => run((store) => store.getWrapped(clientId, year)),
+    saveWrapped: (clientId, year, draft) => run((store) => store.saveWrapped(clientId, year, draft)),
+    setWrappedShareToken: (clientId, year, tokenHash, tokenCipher) =>
+      run((store) => store.setWrappedShareToken(clientId, year, tokenHash, tokenCipher)),
+    findClientWrappedByShareHash: (tokenHash) => run((store) => store.findClientWrappedByShareHash(tokenHash)),
   }
 }

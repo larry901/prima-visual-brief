@@ -1,0 +1,501 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { chicagoWallTimeToUtc } from '../lib/portal/cycle'
+import { MemoryStore } from '../lib/portal/memory-store'
+import { clearNotionCache, type NotionFetch } from '../lib/portal/notion-edits'
+import type { ClientInput } from '../lib/portal/types'
+import { snapshotFromNotionPage, type NotionEditSnapshot } from '../lib/portal/video-progress'
+import {
+  buildWrappedSlides,
+  classifyVideoType,
+  clientMayOpenWrapped,
+  countYearShoots,
+  fieldsFromRecord,
+  fillUnlocked,
+  parseWrappedSave,
+  primaWrappedEnabled,
+  publicShareVisible,
+  thumbnailFromLink,
+  slidesFromStats,
+  summarizeWrappedEdits,
+  videoEmbed,
+  WRAPPED_YEAR,
+  type WrappedSlideInput,
+} from '../lib/portal/wrapped'
+import { exampleWrappedRecord, WRAPPED_EXAMPLE } from '../lib/portal/wrapped-example'
+import { loadWrappedNotionPrefill } from '../lib/portal/wrapped-notion'
+import { findWrappedShare, issueWrappedShare, readWrappedShareToken, revokeWrappedShare } from '../lib/portal/wrapped-share'
+
+const CLIENT = '11111111-1111-4111-8111-111111111111'
+const OTHER = '22222222-2222-4222-8222-222222222222'
+const SECRET = 'test-dashboard-password'
+
+function clientInput(overrides: Partial<ClientInput> = {}): ClientInput {
+  return {
+    name: 'Maya Reyes',
+    email: 'maya.reyes@example.com',
+    company: 'Reyes Home Group',
+    kind: 'subscription',
+    planSize: 2,
+    renewalDate: '2026-12-01',
+    schedulingLink: 'https://example.com/schedule/reyes-home-group',
+    frameioUrl: null,
+    active: true,
+    ...overrides,
+  }
+}
+
+function at(day: string): string {
+  return chicagoWallTimeToUtc(day, 10, 0).toISOString()
+}
+
+function edit(overrides: Partial<NotionEditSnapshot> = {}): NotionEditSnapshot {
+  return {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+    name: 'Cortlandt at dawn',
+    status: 'Completed',
+    clientIds: [CLIENT],
+    shotOn: '2026-03-02',
+    dueOn: null,
+    dueText: null,
+    completedOn: '2026-03-08',
+    lastEditedAt: null,
+    hasVideoType: true,
+    videoType: 'Walkthrough',
+    videoUrl: 'https://example.com/videos/cortlandt',
+    ...overrides,
+  }
+}
+
+function baseSlides(overrides: Partial<WrappedSlideInput> = {}): WrappedSlideInput {
+  return {
+    year: WRAPPED_YEAR,
+    clientName: WRAPPED_EXAMPLE.name,
+    company: WRAPPED_EXAMPLE.company,
+    headline: '',
+    awardText: '',
+    videoMessageUrl: null,
+    shoots: null,
+    videosDelivered: null,
+    reels: null,
+    walkthroughs: null,
+    neighborhoods: [],
+    topVideoTitle: '',
+    topVideoDetail: '',
+    topVideoThumbnail: '',
+    listingsFilmed: null,
+    shareUrl: null,
+    ...overrides,
+  }
+}
+
+describe('Prima Wrapped flag', () => {
+  it('stays off unless the env var is exactly true', () => {
+    assert.equal(primaWrappedEnabled({}), false)
+    assert.equal(primaWrappedEnabled({ PRIMA_WRAPPED_ENABLED: '' }), false)
+    assert.equal(primaWrappedEnabled({ PRIMA_WRAPPED_ENABLED: '1' }), false)
+    assert.equal(primaWrappedEnabled({ PRIMA_WRAPPED_ENABLED: 'TRUE' }), false)
+    assert.equal(primaWrappedEnabled({ PRIMA_WRAPPED_ENABLED: 'true' }), true)
+    assert.equal(clientMayOpenWrapped({ enabled: false, published: true, active: true }), false)
+    assert.equal(clientMayOpenWrapped({ enabled: true, published: false, active: true }), false)
+    assert.equal(clientMayOpenWrapped({ enabled: true, published: true, active: false }), false)
+    assert.equal(clientMayOpenWrapped({ enabled: true, published: true, active: true }), true)
+    assert.equal(publicShareVisible({ enabled: true, published: true, active: true }), true)
+    assert.equal(publicShareVisible({ enabled: false, published: true, active: true }), false)
+  })
+})
+
+describe('Wrapped shoot counts', () => {
+  it('counts 2026 bookings and skips cancelled, discovery, review, and other years', () => {
+    const count = countYearShoots(
+      [
+        { appointmentType: 'Listing Shoot', startAt: at('2026-04-04'), status: 'scheduled' },
+        { appointmentType: 'Listing Shoot', startAt: at('2026-05-05'), status: 'rescheduled' },
+        { appointmentType: 'Listing Shoot', startAt: at('2026-06-06'), status: 'cancelled' },
+        { appointmentType: 'Discovery Call', startAt: at('2026-07-07'), status: 'scheduled' },
+        { appointmentType: 'Listing Shoot', startAt: at('2026-08-08'), status: 'scheduled', needsReview: true },
+        { appointmentType: 'Listing Shoot', startAt: at('2025-12-31'), status: 'scheduled' },
+        { appointmentType: 'Strategy Call', startAt: at('2026-09-09'), status: 'scheduled' },
+      ],
+      ['Listing Shoot'],
+      2026,
+    )
+    assert.equal(count, 2)
+  })
+})
+
+describe('Wrapped Notion prefill', () => {
+  it('counts delivered videos, splits type when the field exists, and keeps overrides free of that list', () => {
+    const summary = summarizeWrappedEdits(
+      [
+        edit(),
+        edit({
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+          name: 'Yale Street reel',
+          videoType: 'Reel',
+          shotOn: '2026-06-18',
+          completedOn: '2026-06-22',
+          videoUrl: null,
+        }),
+        edit({
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+          name: 'Heights bungalow',
+          status: 'Edit Started',
+          shotOn: '2026-11-02',
+          completedOn: null,
+        }),
+        edit({
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4',
+          name: 'Last December',
+          shotOn: '2025-12-20',
+          completedOn: '2026-01-04',
+        }),
+        edit({
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5',
+          name: 'Undated cut',
+          shotOn: null,
+          completedOn: null,
+          status: 'Completed',
+        }),
+        edit({
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6',
+          name: 'Someone else',
+          clientIds: [OTHER],
+        }),
+      ],
+      2026,
+      CLIENT,
+    )
+    assert.equal(summary.available, true)
+    assert.equal(summary.typeFieldFound, true)
+    assert.equal(summary.videosDelivered, 2)
+    assert.equal(summary.reels, 1)
+    assert.equal(summary.walkthroughs, 1)
+    assert.deepEqual(summary.candidates.map((item) => item.title), ['Yale Street reel', 'Cortlandt at dawn'])
+    assert.equal(summary.edits.some((item) => item.title === 'Heights bungalow' && !item.counted), true)
+    assert.equal(summary.edits.some((item) => item.title === 'Undated cut' && item.reason === 'No date, not counted'), true)
+    assert.equal(summary.edits.some((item) => item.title === 'Last December'), false)
+    assert.equal(summary.edits.some((item) => item.title === 'Someone else'), false)
+    assert.match(summary.note, /missing from Notion/i)
+  })
+
+  it('leaves the split empty when Notion has no type property', () => {
+    const summary = summarizeWrappedEdits(
+      [edit({ hasVideoType: false, videoType: null, name: 'Walkthrough in the title' })],
+      2026,
+      CLIENT,
+    )
+    assert.equal(summary.typeFieldFound, false)
+    assert.equal(summary.videosDelivered, 1)
+    assert.equal(summary.reels, null)
+    assert.equal(summary.walkthroughs, null)
+  })
+
+  it('does not prefill an unlinked client', () => {
+    const summary = summarizeWrappedEdits([edit()], 2026, null)
+    assert.equal(summary.linked, false)
+    assert.equal(summary.videosDelivered, null)
+    assert.equal(summary.candidates.length, 0)
+  })
+
+  it('reads optional type and link properties and ignores everything else', () => {
+    const page = snapshotFromNotionPage({
+      object: 'page',
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+      properties: {
+        'Video Name': { type: 'title', title: [{ plain_text: 'Cortlandt at dawn' }] },
+        Status: { type: 'status', status: { name: 'Completed' } },
+        Client: { type: 'relation', relation: [{ id: CLIENT }] },
+        'Date Shot': { type: 'date', date: { start: '2026-03-02' } },
+        'Completed Date': { type: 'date', date: { start: '2026-03-08' } },
+        Type: { type: 'select', select: { name: 'Reel' } },
+        Link: { type: 'url', url: 'https://example.com/videos/cortlandt' },
+      },
+    })
+    assert.equal(page?.hasVideoType, true)
+    assert.equal(page?.videoType, 'Reel')
+    assert.equal(page?.videoUrl, 'https://example.com/videos/cortlandt')
+    const plain = snapshotFromNotionPage({
+      object: 'page',
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+      properties: {
+        'Video Name': { type: 'title', title: [{ plain_text: 'Cortlandt at dawn' }] },
+        Status: { type: 'status', status: { name: 'Completed' } },
+        Client: { type: 'relation', relation: [{ id: CLIENT }] },
+      },
+    })
+    assert.equal(plain?.hasVideoType, false)
+    assert.equal(plain?.videoUrl, null)
+    assert.equal(classifyVideoType('Brand Reel'), 'reel')
+    assert.equal(classifyVideoType('Property walk-through'), 'walkthrough')
+    assert.equal(classifyVideoType('Social cut'), 'other')
+  })
+
+  it('queries Notion and does not write', async () => {
+    const previousToken = process.env.NOTION_TOKEN
+    const previousBase = process.env.NOTION_API_BASE
+    process.env.NOTION_TOKEN = 'test-notion-token'
+    process.env.NOTION_API_BASE = 'http://notion.test'
+    clearNotionCache()
+    const calls: { url: string; method: string }[] = []
+    const fetchImpl: NotionFetch = async (input, init) => {
+      const method = init.method ?? 'GET'
+      calls.push({ url: String(input), method })
+      if (method !== 'POST' || !String(input).endsWith('/query')) {
+        throw new Error(`unexpected Notion call ${method} ${String(input)}`)
+      }
+      return new Response(
+        JSON.stringify({
+          results: [
+            {
+              object: 'page',
+              id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+              properties: {
+                'Video Name': { type: 'title', title: [{ plain_text: 'Cortlandt at dawn' }] },
+                Status: { type: 'status', status: { name: 'Sent for Approval' } },
+                Client: { type: 'relation', relation: [{ id: CLIENT }] },
+                'Date Shot': { type: 'date', date: { start: '2026-03-02' } },
+                'Video Type': { type: 'select', select: { name: 'Walkthrough' } },
+              },
+            },
+          ],
+          has_more: false,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    try {
+      const summary = await loadWrappedNotionPrefill(CLIENT, 2026, { fetchImpl, fresh: true })
+      assert.equal(calls.length, 1)
+      assert.equal(summary.videosDelivered, 1)
+      assert.equal(summary.walkthroughs, 1)
+      assert.equal(summary.candidates[0]?.title, 'Cortlandt at dawn')
+    } finally {
+      if (previousToken === undefined) delete process.env.NOTION_TOKEN
+      else process.env.NOTION_TOKEN = previousToken
+      if (previousBase === undefined) delete process.env.NOTION_API_BASE
+      else process.env.NOTION_API_BASE = previousBase
+      clearNotionCache()
+    }
+  })
+})
+
+describe('Wrapped slides', () => {
+  it('hides empty stats and a missing video, and keeps the public page off the scheduling link', () => {
+    const sparse = buildWrappedSlides(baseSlides({ shoots: 0, videosDelivered: null, videoMessageUrl: 'notaurl' }))
+    assert.deepEqual(sparse.map((slide) => slide.id), ['intro', 'share'])
+
+    const full = slidesFromStats({
+      year: WRAPPED_YEAR,
+      clientName: WRAPPED_EXAMPLE.name,
+      company: WRAPPED_EXAMPLE.company,
+      headline: exampleWrappedRecord().headline,
+      awardText: exampleWrappedRecord().awardText,
+      videoMessageUrl: 'https://example.com/larry.mp4',
+      stats: exampleWrappedRecord().stats,
+      shareUrl: 'https://example.com/wrapped/reyes-home-group',
+    })
+    assert.deepEqual(full.map((slide) => slide.id), [
+      'intro',
+      'shoots',
+      'videos',
+      'reels',
+      'walkthroughs',
+      'neighborhoods',
+      'top-video',
+      'award',
+      'result',
+      'message',
+      'share',
+    ])
+    const ending = full[full.length - 1]
+    assert.equal(ending.kind, 'share')
+    if (ending.kind === 'share') {
+      assert.equal(ending.shareUrl, 'https://example.com/wrapped/reyes-home-group')
+      assert.equal(ending.thumbnailUrl, '/wrapped/example-still.svg')
+      assert.deepEqual(ending.stats.map((stat) => stat.label), ['shoots', 'videos', 'filmed'])
+    }
+    const result = full.find((slide) => slide.id === 'result')
+    assert.equal(result?.kind, 'result')
+    if (result?.kind === 'result') assert.equal(result.line, '14 Filmed')
+    const filmedOnly = buildWrappedSlides(baseSlides({ listingsFilmed: 3 }))
+    const filmed = filmedOnly.find((slide) => slide.id === 'result')
+    if (filmed?.kind === 'result') assert.equal(filmed.line, '3 Filmed')
+    assert.equal(buildWrappedSlides(baseSlides()).some((slide) => slide.id === 'result'), false)
+    const blob = JSON.stringify(full)
+    assert.equal(blob.includes('schedule'), false)
+    assert.equal(blob.includes('frame.io'), false)
+    assert.equal(blob.includes('Book your 2027'), false)
+    assert.equal(blob.includes('@'), false)
+    assert.equal(blob.includes(WRAPPED_EXAMPLE.name), true)
+    assert.equal(/sold/i.test(blob), false)
+    assert.equal(thumbnailFromLink('https://www.youtube.com/watch?v=abcdefghijk'), 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg')
+    assert.equal(thumbnailFromLink('https://vimeo.com/123456'), null)
+    assert.equal(thumbnailFromLink('https://example.com/still.jpg'), 'https://example.com/still.jpg')
+  })
+
+  it('builds a muted inline embed for a file, YouTube, and Vimeo', () => {
+    const file = videoEmbed('https://example.com/larry.mp4')
+    assert.equal(file?.kind, 'file')
+    const youtube = videoEmbed('https://www.youtube.com/watch?v=abcdefghijk')
+    assert.equal(youtube?.kind, 'youtube')
+    assert.match(youtube?.src ?? '', /mute=1/)
+    assert.match(youtube?.soundSrc ?? '', /mute=0/)
+    const vimeo = videoEmbed('https://vimeo.com/123456')
+    assert.equal(vimeo?.kind, 'vimeo')
+    assert.match(vimeo?.src ?? '', /muted=1/)
+    assert.equal(videoEmbed('http://example.com/larry.mp4'), null)
+    assert.equal(videoEmbed('javascript:alert(1)'), null)
+  })
+})
+
+describe('Wrapped editor locks', () => {
+  it('keeps a manual number when the suggestion changes', () => {
+    const saved = exampleWrappedRecord()
+    saved.stats.shoots = 9
+    saved.stats.shootsOverridden = true
+    saved.stats.videosDeliveredOverridden = false
+    saved.stats.reelsOverridden = false
+    saved.stats.walkthroughsOverridden = false
+    const fields = fieldsFromRecord(saved, {
+      shoots: 14,
+      videosDelivered: 22,
+      reels: 9,
+      walkthroughs: 11,
+      typeFieldFound: true,
+    })
+    assert.equal(fields.shoots, '9')
+    assert.equal(fields.locks.shoots, true)
+    assert.equal(fields.videosDelivered, '22')
+    const refreshed = fillUnlocked(fields, {
+      shoots: 20,
+      videosDelivered: 30,
+      reels: 12,
+      walkthroughs: 15,
+      typeFieldFound: true,
+    })
+    assert.equal(refreshed.shoots, '9')
+    assert.equal(refreshed.videosDelivered, '30')
+    assert.equal(refreshed.reels, '12')
+  })
+
+  it('rejects a bad video link and stores lock flags with the numbers', () => {
+    const bad = parseWrappedSave({
+      published: true,
+      headline: 'Hello',
+      awardText: '',
+      videoMessageUrl: 'http://example.com/larry.mp4',
+      shoots: '9',
+      videosDelivered: '22',
+      reels: '',
+      walkthroughs: '',
+      neighborhoods: 'The Heights',
+      topVideoTitle: '',
+      topVideoDetail: '',
+      topVideoThumbnail: '',
+      listingsFilmed: '',
+      locks: { shoots: true, videosDelivered: false, reels: false, walkthroughs: false, topVideo: false },
+    })
+    assert.equal(bad.ok, false)
+    const saved = parseWrappedSave({
+      published: false,
+      headline: '  Your year on film. ',
+      awardText: '',
+      videoMessageUrl: '',
+      shoots: '9',
+      videosDelivered: '',
+      reels: 'nope',
+      walkthroughs: '',
+      neighborhoods: 'The Heights\n\nMontrose',
+      topVideoTitle: 'Cortlandt at dawn',
+      topVideoDetail: '',
+      topVideoThumbnail: 'not a url',
+      listingsFilmed: '14',
+      locks: { shoots: true, videosDelivered: true, reels: false, walkthroughs: false, topVideo: true },
+    })
+    assert.equal(saved.ok, false)
+    const good = parseWrappedSave({
+      published: true,
+      headline: 'Your year on film.',
+      awardText: 'The early-morning specialist',
+      videoMessageUrl: 'https://youtu.be/abcdefghijk',
+      shoots: '9',
+      videosDelivered: '',
+      reels: '',
+      walkthroughs: '',
+      neighborhoods: 'The Heights\nMontrose',
+      topVideoTitle: 'Cortlandt at dawn',
+      topVideoDetail: 'March 2, 2026',
+      topVideoThumbnail: 'https://www.youtube.com/watch?v=abcdefghijk',
+      listingsFilmed: '14',
+      locks: { shoots: true, videosDelivered: true, reels: false, walkthroughs: false, topVideo: true },
+    })
+    assert.equal(good.ok, true)
+    if (good.ok) {
+      assert.equal(good.value.stats.shoots, 9)
+      assert.equal(good.value.stats.shootsOverridden, true)
+      assert.equal(good.value.stats.videosDelivered, null)
+      assert.equal(good.value.stats.videosDeliveredOverridden, true)
+      assert.deepEqual(good.value.stats.neighborhoods, ['The Heights', 'Montrose'])
+      assert.equal(good.value.videoMessageUrl, 'https://youtu.be/abcdefghijk')
+      assert.equal(good.value.stats.listingsFilmed, 14)
+      assert.equal(good.value.stats.topVideoThumbnail, 'https://www.youtube.com/watch?v=abcdefghijk')
+    }
+  })
+})
+
+describe('Wrapped share links', () => {
+  it('stores a hash, survives a content save, and dies when revoked', async () => {
+    const store = new MemoryStore()
+    const client = await store.createClient(clientInput())
+    const draft = parseWrappedSave({
+      published: true,
+      headline: 'Your year on film.',
+      awardText: '',
+      videoMessageUrl: '',
+      shoots: '4',
+      videosDelivered: '6',
+      reels: '',
+      walkthroughs: '',
+      neighborhoods: '',
+      topVideoTitle: '',
+      topVideoDetail: '',
+      topVideoThumbnail: '',
+      listingsFilmed: '',
+      locks: { shoots: true, videosDelivered: true, reels: false, walkthroughs: false, topVideo: false },
+    })
+    assert.equal(draft.ok, true)
+    if (!draft.ok) return
+    await store.saveWrapped(client.id, WRAPPED_YEAR, draft.value)
+    const token = await issueWrappedShare(store, client.id, WRAPPED_YEAR, SECRET)
+    assert.equal(JSON.stringify(store.data).includes(token), false)
+    const found = await findWrappedShare(store, token)
+    assert.equal(found?.client.name, 'Maya Reyes')
+    assert.equal(found?.wrapped.published, true)
+    const again = parseWrappedSave({
+      published: true,
+      headline: 'Updated',
+      awardText: '',
+      videoMessageUrl: '',
+      shoots: '4',
+      videosDelivered: '8',
+      reels: '',
+      walkthroughs: '',
+      neighborhoods: '',
+      topVideoTitle: '',
+      topVideoDetail: '',
+      topVideoThumbnail: '',
+      listingsFilmed: '',
+      locks: { shoots: true, videosDelivered: true, reels: false, walkthroughs: false, topVideo: false },
+    })
+    assert.equal(again.ok, true)
+    if (!again.ok) return
+    const saved = await store.saveWrapped(client.id, WRAPPED_YEAR, again.value)
+    assert.equal(readWrappedShareToken(saved, SECRET), token)
+    assert.equal(saved.stats.videosDelivered, 8)
+    await revokeWrappedShare(store, client.id, WRAPPED_YEAR)
+    assert.equal(await findWrappedShare(store, token), null)
+    await store.deleteClient(client.id)
+    assert.equal(store.data.wrapped.length, 0)
+  })
+})

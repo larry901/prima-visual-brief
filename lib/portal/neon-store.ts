@@ -37,6 +37,7 @@ import type {
   PortalStore,
 } from './types'
 import { emptyRatingState } from './rating'
+import { parseWrappedStats, serializeWrappedStats, type WrappedRecord } from './wrapped'
 
 function sqlClient() {
   const url = process.env.POSTGRES_URL
@@ -176,6 +177,34 @@ interface RatingSqlRow {
   note: string | null
   google_review_clicked: boolean
   created_at: string | Date
+}
+
+interface WrappedSqlRow {
+  client_id: number
+  year: number
+  published: boolean
+  headline: string | null
+  award_text: string | null
+  video_message_url: string | null
+  stats_json: string | null
+  share_token_hash: string | null
+  share_token_cipher: string | null
+  updated_at: string | Date
+}
+
+function mapWrapped(row: WrappedSqlRow): WrappedRecord {
+  return {
+    clientId: Number(row.client_id),
+    year: Number(row.year),
+    published: asBool(row.published),
+    headline: row.headline ?? '',
+    awardText: row.award_text ?? '',
+    videoMessageUrl: row.video_message_url?.trim() ? row.video_message_url : null,
+    stats: parseWrappedStats(row.stats_json),
+    shareTokenHash: row.share_token_hash,
+    shareTokenCipher: row.share_token_cipher,
+    updatedAt: asIso(row.updated_at),
+  }
 }
 
 function mapRating(row: RatingSqlRow): ClientRatingRecord {
@@ -443,6 +472,29 @@ export function createNeonStore(): PortalStore {
     await sql`
       CREATE INDEX IF NOT EXISTS client_ratings_client_created_idx
       ON client_ratings (client_id, created_at DESC)
+    `
+    // Prima Wrapped. One row per client per year. Existing clients gain nothing
+    // until staff save a row. Share tokens are a hash plus a ciphertext, same idea
+    // as personal links, so a copied row is not a usable URL.
+    await sql`
+      CREATE TABLE IF NOT EXISTS client_wrapped (
+        client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+        year INTEGER NOT NULL,
+        published BOOLEAN NOT NULL DEFAULT FALSE,
+        headline TEXT NOT NULL DEFAULT '',
+        award_text TEXT NOT NULL DEFAULT '',
+        video_message_url TEXT,
+        stats_json TEXT NOT NULL DEFAULT '{}',
+        share_token_hash TEXT,
+        share_token_cipher TEXT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (client_id, year)
+      )
+    `
+    await sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS client_wrapped_share_token_hash_idx
+      ON client_wrapped (share_token_hash)
+      WHERE share_token_hash IS NOT NULL
     `
   }
 
@@ -1122,6 +1174,82 @@ export function createNeonStore(): PortalStore {
         ORDER BY created_at DESC, id DESC
       `
       return (rows as RatingSqlRow[]).map(mapRating)
+    },
+
+    async getWrapped(clientId, year) {
+      await ensureReady()
+      const sql = sqlClient()
+      const rows = await sql`
+        SELECT * FROM client_wrapped WHERE client_id = ${clientId} AND year = ${year} LIMIT 1
+      `
+      return rows[0] ? mapWrapped(rows[0] as WrappedSqlRow) : null
+    },
+
+    async saveWrapped(clientId, year, draft) {
+      await ensureReady()
+      const existingClient = await clientById(clientId)
+      if (!existingClient) throw new Error('Client not found')
+      const sql = sqlClient()
+      const statsJson = serializeWrappedStats(draft.stats)
+      const rows = await sql`
+        INSERT INTO client_wrapped (
+          client_id, year, published, headline, award_text, video_message_url, stats_json, updated_at
+        ) VALUES (
+          ${clientId},
+          ${year},
+          ${draft.published},
+          ${draft.headline},
+          ${draft.awardText},
+          ${draft.videoMessageUrl},
+          ${statsJson},
+          NOW()
+        )
+        ON CONFLICT (client_id, year) DO UPDATE SET
+          published = EXCLUDED.published,
+          headline = EXCLUDED.headline,
+          award_text = EXCLUDED.award_text,
+          video_message_url = EXCLUDED.video_message_url,
+          stats_json = EXCLUDED.stats_json,
+          updated_at = NOW()
+        RETURNING *
+      `
+      if (!rows[0]) throw new Error('Could not save Wrapped')
+      return mapWrapped(rows[0] as WrappedSqlRow)
+    },
+
+    async setWrappedShareToken(clientId, year, tokenHash, tokenCipher) {
+      await ensureReady()
+      const existingClient = await clientById(clientId)
+      if (!existingClient) throw new Error('Client not found')
+      const sql = sqlClient()
+      await sql`
+        INSERT INTO client_wrapped (client_id, year)
+        VALUES (${clientId}, ${year})
+        ON CONFLICT (client_id, year) DO NOTHING
+      `
+      const rows = await sql`
+        UPDATE client_wrapped SET
+          share_token_hash = ${tokenHash},
+          share_token_cipher = ${tokenCipher},
+          updated_at = NOW()
+        WHERE client_id = ${clientId} AND year = ${year}
+        RETURNING *
+      `
+      if (!rows[0]) throw new Error('Could not update share link')
+      return mapWrapped(rows[0] as WrappedSqlRow)
+    },
+
+    async findClientWrappedByShareHash(tokenHash) {
+      await ensureReady()
+      const sql = sqlClient()
+      const rows = await sql`
+        SELECT * FROM client_wrapped WHERE share_token_hash = ${tokenHash} LIMIT 1
+      `
+      if (!rows[0]) return null
+      const wrapped = mapWrapped(rows[0] as WrappedSqlRow)
+      const client = await clientById(wrapped.clientId)
+      if (!client) return null
+      return { client, wrapped }
     },
 
     async findBriefShootDates(name, email) {

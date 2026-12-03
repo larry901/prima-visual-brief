@@ -239,6 +239,11 @@ export default function RosterManager({
                       </div>
                     </div>
                     <PersonalLinkControls clientId={client.id} url={client.portalUrl} active={client.active} />
+                    <p className="mt-3 text-sm">
+                      <a className="underline" href={`/dashboard/clients/${client.id}/wrapped`}>
+                        2026 Wrapped
+                      </a>
+                    </p>
                     {client.appointments.length > 0 && (
                       <ul className="mt-4 space-y-1 text-sm text-brand-muted">
                         {client.appointments.map((appointment) => (
