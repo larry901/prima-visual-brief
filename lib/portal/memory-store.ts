@@ -20,6 +20,7 @@ import type {
   PortalStore,
 } from './types'
 import { emptyRatingState } from './rating'
+import { emptyWrappedStats, parseWrappedStats, type WrappedDraft, type WrappedRecord } from './wrapped'
 
 interface MagicLinkRow {
   id: number
@@ -60,6 +61,7 @@ export interface MemoryData {
   videoStages: { pageId: string; stage: ClientStage }[]
   ratings: ClientRatingRecord[]
   ratingState: RatingStateRow[]
+  wrapped: WrappedRecord[]
   seq: { client: number; appointment: number; magic: number; brief: number; rating: number }
 }
 
@@ -77,6 +79,7 @@ export function emptyMemoryData(): MemoryData {
     videoStages: [],
     ratings: [],
     ratingState: [],
+    wrapped: [],
     seq: { client: 1, appointment: 1, magic: 1, brief: 1, rating: 1 },
   }
 }
@@ -124,6 +127,7 @@ export class MemoryStore implements PortalStore {
     if (!Array.isArray(this.data.ratings)) this.data.ratings = []
     if (!Array.isArray(this.data.ratingState)) this.data.ratingState = []
     if (!this.data.seq.rating) this.data.seq.rating = 1
+    if (!Array.isArray(this.data.wrapped)) this.data.wrapped = []
   }
 
   async ensureReady(): Promise<void> {}
@@ -203,6 +207,7 @@ export class MemoryStore implements PortalStore {
     this.data.personalLinks = this.data.personalLinks.filter((link) => link.clientId !== id)
     this.data.ratings = this.data.ratings.filter((rating) => rating.clientId !== id)
     this.data.ratingState = this.data.ratingState.filter((state) => state.clientId !== id)
+    this.data.wrapped = this.data.wrapped.filter((row) => row.clientId !== id)
     this.data.clients = this.data.clients.filter((row) => row.id !== id)
   }
 
@@ -556,6 +561,88 @@ export class MemoryStore implements PortalStore {
     const state = this.ratingStateFor(clientId)
     if (!state.googleReviewClickedAt) state.googleReviewClickedAt = atIso
     return true
+  }
+
+  private wrappedRow(clientId: number, year: number): WrappedRecord | null {
+    return this.data.wrapped.find((row) => row.clientId === clientId && row.year === year) ?? null
+  }
+
+  private cloneStats(draft: WrappedDraft): WrappedRecord['stats'] {
+    return parseWrappedStats(draft.stats)
+  }
+
+  async getWrapped(clientId: number, year: number): Promise<WrappedRecord | null> {
+    const row = this.wrappedRow(clientId, year)
+    return row ? { ...row, stats: parseWrappedStats(row.stats) } : null
+  }
+
+  async saveWrapped(clientId: number, year: number, draft: WrappedDraft): Promise<WrappedRecord> {
+    const client = await this.getClient(clientId)
+    if (!client) throw new Error('Client not found')
+    const existing = this.wrappedRow(clientId, year)
+    const next: WrappedRecord = {
+      clientId,
+      year,
+      published: draft.published,
+      headline: draft.headline,
+      awardText: draft.awardText,
+      videoMessageUrl: draft.videoMessageUrl,
+      stats: this.cloneStats(draft),
+      shareTokenHash: existing?.shareTokenHash ?? null,
+      shareTokenCipher: existing?.shareTokenCipher ?? null,
+      updatedAt: new Date().toISOString(),
+    }
+    if (existing) {
+      const index = this.data.wrapped.indexOf(existing)
+      this.data.wrapped[index] = next
+    } else {
+      this.data.wrapped.push(next)
+    }
+    return { ...next, stats: parseWrappedStats(next.stats) }
+  }
+
+  async setWrappedShareToken(
+    clientId: number,
+    year: number,
+    tokenHash: string | null,
+    tokenCipher: string | null,
+  ): Promise<WrappedRecord> {
+    const client = await this.getClient(clientId)
+    if (!client) throw new Error('Client not found')
+    if (tokenHash) {
+      const clash = this.data.wrapped.find((row) => row.shareTokenHash === tokenHash && !(row.clientId === clientId && row.year === year))
+      if (clash) throw new Error('Share link already exists')
+    }
+    const existing = this.wrappedRow(clientId, year)
+    const next: WrappedRecord = existing
+      ? { ...existing, stats: parseWrappedStats(existing.stats), shareTokenHash: tokenHash, shareTokenCipher: tokenCipher, updatedAt: new Date().toISOString() }
+      : {
+          clientId,
+          year,
+          published: false,
+          headline: '',
+          awardText: '',
+          videoMessageUrl: null,
+          stats: emptyWrappedStats(),
+          shareTokenHash: tokenHash,
+          shareTokenCipher: tokenCipher,
+          updatedAt: new Date().toISOString(),
+        }
+    if (existing) {
+      const index = this.data.wrapped.indexOf(existing)
+      this.data.wrapped[index] = next
+    } else {
+      this.data.wrapped.push(next)
+    }
+    return next
+  }
+
+  async findClientWrappedByShareHash(tokenHash: string): Promise<{ client: ClientRecord; wrapped: WrappedRecord } | null> {
+    const row = this.data.wrapped.find((entry) => entry.shareTokenHash === tokenHash)
+    if (!row) return null
+    const client = await this.getClient(row.clientId)
+    if (!client) return null
+    return { client, wrapped: { ...row, stats: parseWrappedStats(row.stats) } }
   }
 
   async listClientRatings(): Promise<ClientRatingRecord[]> {

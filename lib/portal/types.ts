@@ -1,5 +1,6 @@
 import type { BriefRow, BriefUpdate, NewBriefRecord } from '../db'
 import type { ClientStage } from './video-progress'
+import type { WrappedDraft, WrappedRecord } from './wrapped'
 
 export type PlanSize = 1 | 2 | 4
 export type ClientKind = 'subscription' | 'project'
@@ -175,6 +176,20 @@ export interface PortalStore extends IngestStore {
   markGoogleReviewClicked(clientId: number, ratingId: number, atIso: string): Promise<boolean>
   /** Newest first. */
   listClientRatings(): Promise<ClientRatingRecord[]>
+  getWrapped(clientId: number, year: number): Promise<WrappedRecord | null>
+  /** Saves content and publish state. Does not change the share token. */
+  saveWrapped(clientId: number, year: number, draft: WrappedDraft): Promise<WrappedRecord>
+  /**
+   * Sets or clears the public share token. Creates an empty unpublished row when
+   * this client has no Wrapped row yet. Null hash and cipher revoke the link.
+   */
+  setWrappedShareToken(
+    clientId: number,
+    year: number,
+    tokenHash: string | null,
+    tokenCipher: string | null,
+  ): Promise<WrappedRecord>
+  findClientWrappedByShareHash(tokenHash: string): Promise<{ client: ClientRecord; wrapped: WrappedRecord } | null>
 }
 
 export interface ClientRatingState {

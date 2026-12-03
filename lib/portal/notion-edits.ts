@@ -125,7 +125,11 @@ async function queryAllEdits(fetchImpl: NotionFetch, fresh = false): Promise<Not
   return raw.map((page) => snapshotFromNotionPage(page)).filter((page): page is NotionEditSnapshot => page != null)
 }
 
-async function queryEdits(clientPageId: string, fetchImpl: NotionFetch): Promise<NotionEditSnapshot[]> {
+async function queryEdits(
+  clientPageId: string,
+  fetchImpl: NotionFetch,
+  fresh = false,
+): Promise<NotionEditSnapshot[]> {
   const raw = await notionQuery(
     EDIT_DATA_SOURCE_ID,
     {
@@ -135,6 +139,7 @@ async function queryEdits(clientPageId: string, fetchImpl: NotionFetch): Promise
       },
     },
     fetchImpl,
+    fresh,
   )
   const snapshots = raw
     .map((page) => snapshotFromNotionPage(page))
@@ -208,6 +213,23 @@ export async function listNotionClients(
   if (fetchImpl) return queryClients(fetchImpl, fresh)
   if (fresh) return queryClients(defaultFetch, true)
   return cached('notion-clients', () => queryClients(defaultFetch))
+}
+
+/**
+ * Read-only Edit rows for one Notion client page.
+ * Same query the portal uses for video progress. Never writes to Notion.
+ */
+export async function loadClientEditSnapshots(
+  clientPageId: string,
+  options: { fetchImpl?: NotionFetch; fresh?: boolean } = {},
+): Promise<NotionEditSnapshot[]> {
+  const id = parseNotionPageId(clientPageId)
+  if (!id) return []
+  if (!notionConfigured()) throw new Error('Notion is not configured')
+  const fresh = options.fresh === true
+  const fetchImpl = options.fetchImpl ?? defaultFetch
+  if (options.fetchImpl || fresh) return queryEdits(id, fetchImpl, fresh)
+  return cached(`edit-snapshots:${id}`, () => queryEdits(id, fetchImpl, false))
 }
 
 /**

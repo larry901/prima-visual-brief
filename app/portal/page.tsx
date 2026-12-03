@@ -5,6 +5,7 @@ import { ensureDemoSeed } from '@/lib/portal/seed'
 import { readPortalClient } from '@/lib/portal/session'
 import { getPortalStore } from '@/lib/portal/store'
 import { loadPortalView } from '@/lib/portal/view'
+import { clientWrappedPath, primaWrappedEnabled, WRAPPED_YEAR } from '@/lib/portal/wrapped'
 import type { VideoProgressItem } from '@/lib/portal/video-progress'
 import PortalHome from './PortalHome'
 import PortalLogin from './PortalLogin'
@@ -43,7 +44,16 @@ export default async function PortalPage({
       loadVideoProgress(store, client).catch(() => null as VideoProgressItem[] | null),
       clientShouldSeeRatingPrompt(store, client.id).catch(() => false),
     ])
-    return <PortalHome view={view} briefs={briefs} videos={videos} askForRating={askForRating} />
+    let wrapped: { year: number; href: string } | null = null
+    if (primaWrappedEnabled() && client.active) {
+      try {
+        const recap = await store.getWrapped(client.id, WRAPPED_YEAR)
+        if (recap?.published) wrapped = { year: WRAPPED_YEAR, href: clientWrappedPath() }
+      } catch (error) {
+        console.error('Wrapped announcement skipped', error)
+      }
+    }
+    return <PortalHome view={view} briefs={briefs} videos={videos} askForRating={askForRating} wrapped={wrapped} />
   } catch (error) {
     console.error('Portal failed to load:', error)
     return (

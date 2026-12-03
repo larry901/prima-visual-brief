@@ -771,3 +771,267 @@ body:has(.hub-root) {
   width: 100%;
   text-align: left;
 }
+
+/* Prima Wrapped. The story player is the swappable layer: slides are data,
+   and these rules are the current design. */
+.wrapped-announce {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #435A57;
+  color: #ffffff;
+}
+.wrapped-announce a {
+  color: #ffffff;
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+}
+.wrapped-announce button {
+  background: transparent;
+  color: #ffffff;
+  border: 0;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0 4px;
+}
+.wrapped-frame {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 70% at 50% 115%, rgba(67, 90, 87, 0.72), transparent 58%),
+    #000000;
+  color: #ffffff;
+  font-family: Inter, system-ui, sans-serif;
+  outline: none;
+}
+.wrapped-frame.is-screen {
+  width: 100%;
+  height: 100dvh;
+}
+@media (min-width: 760px) {
+  .portal:has(.wrapped-frame.is-screen) {
+    display: grid;
+    place-items: center;
+    min-height: 100dvh;
+    background: #000000;
+  }
+  .wrapped-frame.is-screen {
+    width: min(420px, calc(100dvh * 9 / 16));
+    height: min(92dvh, calc(420px * 16 / 9));
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+  }
+}
+.wrapped-frame.is-frame {
+  width: 100%;
+  height: 100%;
+}
+.wrapped-frame h1,
+.wrapped-frame h2 {
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: #ffffff;
+  margin: 0;
+}
+.wrapped-frame h1 { font-size: clamp(2.4rem, 9vw, 4.2rem); line-height: 0.92; }
+.wrapped-frame h2 { font-size: clamp(2rem, 7vw, 3rem); line-height: 0.98; }
+.wrapped-progress {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  gap: 4px;
+  padding: 8px 10px 0;
+}
+.wrapped-progress button {
+  flex: 1;
+  height: 20px;
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.wrapped-progress i {
+  display: block;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+}
+.wrapped-progress-fill {
+  display: block;
+  height: 100%;
+  background: #ffffff;
+}
+.wrapped-slide {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  pointer-events: none;
+}
+.wrapped-slide a,
+.wrapped-slide button,
+.wrapped-slide video,
+.wrapped-slide iframe {
+  pointer-events: auto;
+}
+.wrapped-zone {
+  position: absolute;
+  z-index: 2;
+  top: 36px;
+  bottom: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.wrapped-zone-prev { left: 0; width: 28%; }
+.wrapped-zone-next { right: 0; width: 72%; }
+.wrapped-exit {
+  position: absolute;
+  z-index: 6;
+  top: 28px;
+  right: 16px;
+  color: #ffffff;
+  text-decoration: none;
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.wrapped-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100%;
+  padding: 72px 28px 40px;
+  box-sizing: border-box;
+}
+.wrapped-copy-intro { justify-content: flex-end; }
+.wrapped-brand,
+.wrapped-kicker {
+  margin: 0 0 10px;
+  color: #839290;
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+.wrapped-company {
+  margin: 10px 0 0;
+  color: #839290;
+  font-size: 1rem;
+}
+.wrapped-headline,
+.wrapped-body,
+.wrapped-label {
+  margin: 16px 0 0;
+  color: #e7e5e4;
+  font-size: 1.05rem;
+  line-height: 1.4;
+}
+.wrapped-value {
+  margin: 8px 0 0;
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  line-height: 0.88;
+  font-size: clamp(4.5rem, 18vw, 7.5rem);
+}
+.wrapped-value.is-long {
+  font-size: clamp(2rem, 7vw, 3.25rem);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+}
+.wrapped-intro-stats,
+.wrapped-places {
+  list-style: none;
+  margin: 28px 0 0;
+  padding: 0;
+}
+.wrapped-intro-stats {
+  display: flex;
+  gap: 22px;
+}
+.wrapped-intro-stats strong {
+  display: block;
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  font-size: 1.8rem;
+  letter-spacing: -0.04em;
+}
+.wrapped-intro-stats span,
+.wrapped-places li {
+  color: #d6d3d1;
+}
+.wrapped-places li {
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  font-size: clamp(1.6rem, 6vw, 2.4rem);
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+  margin-top: 8px;
+}
+.wrapped-action,
+.wrapped-share,
+.wrapped-sound {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 18px;
+  min-height: 48px;
+  padding: 14px 16px;
+  border: 0;
+  cursor: pointer;
+  text-decoration: none;
+  font-family: Montserrat, Inter, sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 12px;
+}
+.wrapped-action {
+  background: #435A57;
+  color: #ffffff;
+}
+.wrapped-action-quiet {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  cursor: default;
+}
+.wrapped-share,
+.wrapped-sound {
+  background: transparent;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+}
+.wrapped-video {
+  margin-top: 18px;
+  display: grid;
+  gap: 10px;
+}
+.wrapped-video video,
+.wrapped-video iframe {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #111111;
+  border: 0;
+}
+.wrapped-copy-video { justify-content: center; }
+.wrapped-copy-cta { justify-content: flex-end; }

@@ -170,6 +170,14 @@ export interface NotionEditSnapshot {
   completedOn: string | null
   /** Notion page last_edited_time. The database has no status-changed property. */
   lastEditedAt: string | null
+  /**
+   * Set when the Edit database has a type property (Type, Video Type, Format, …).
+   * Absent on older snapshots. Empty string-like values stay null while hasVideoType is true.
+   */
+  hasVideoType?: boolean
+  videoType?: string | null
+  /** https link from a link/url property, when the database has one. */
+  videoUrl?: string | null
 }
 
 export interface VideoProgressItem {
@@ -321,6 +329,7 @@ export function snapshotFromNotionPage(page: unknown): NotionEditSnapshot | null
       ? (record.properties as Record<string, unknown>)
       : {}
   const title = plainText((properties['Video Name'] as { title?: unknown } | undefined)?.title)
+  const videoType = readVideoType(properties)
   return {
     id,
     name: title || 'Untitled video',
@@ -330,7 +339,111 @@ export function snapshotFromNotionPage(page: unknown): NotionEditSnapshot | null
     ...readDue(properties['Client Due Date']),
     completedOn: readDateStart(properties['Completed Date']),
     lastEditedAt: readInstant(record.last_edited_time),
+    hasVideoType: videoType.found,
+    videoType: videoType.value,
+    videoUrl: readVideoUrl(properties),
   }
+}
+
+const VIDEO_TYPE_KEYS = ['type', 'video type', 'edit type', 'format', 'category', 'deliverable', 'deliverable type']
+const VIDEO_URL_KEYS = [
+  'link',
+  'url',
+  'video link',
+  'video url',
+  'frame.io',
+  'frame.io link',
+  'frameio',
+  'frameio link',
+  'watch link',
+  'delivery link',
+  'watch',
+]
+
+function propertyKey(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+function findNamedProperty(properties: Record<string, unknown>, names: string[]): unknown | undefined {
+  const entries = Object.entries(properties)
+  for (const name of names) {
+    const hit = entries.find(([key]) => propertyKey(key) === name)
+    if (hit) return hit[1]
+  }
+  return undefined
+}
+
+function readLooseOption(property: unknown): string | null {
+  if (!property || typeof property !== 'object') return null
+  const record = property as {
+    status?: { name?: string } | null
+    select?: { name?: string } | null
+    multi_select?: { name?: string }[] | null
+    rich_text?: unknown
+    title?: unknown
+    formula?: { type?: string; string?: string | null } | null
+  }
+  const status = readStatusName(property)
+  if (status) return status
+  if (Array.isArray(record.multi_select)) {
+    const names = record.multi_select
+      .map((entry) => (entry && typeof entry.name === 'string' ? entry.name.trim() : ''))
+      .filter(Boolean)
+    if (names.length > 0) return names.join(', ')
+  }
+  const rich = plainText(record.rich_text)
+  if (rich) return rich
+  const title = plainText(record.title)
+  if (title) return title
+  if (record.formula?.type === 'string' && typeof record.formula.string === 'string') {
+    const text = record.formula.string.trim()
+    if (text) return text
+  }
+  return null
+}
+
+function readVideoType(properties: Record<string, unknown>): { found: boolean; value: string | null } {
+  const property = findNamedProperty(properties, VIDEO_TYPE_KEYS)
+  if (property === undefined) return { found: false, value: null }
+  return { found: true, value: readLooseOption(property) }
+}
+
+function httpsUrl(value: string): string | null {
+  try {
+    const url = new URL(value.trim())
+    if (url.protocol !== 'https:') return null
+    return url.toString()
+  } catch {
+    return null
+  }
+}
+
+function readVideoUrl(properties: Record<string, unknown>): string | null {
+  const property = findNamedProperty(properties, VIDEO_URL_KEYS)
+  if (!property || typeof property !== 'object') return null
+  const record = property as {
+    type?: string
+    url?: string | null
+    rich_text?: { href?: string | null; plain_text?: string }[]
+    formula?: { type?: string; string?: string | null } | null
+  }
+  if (record.type === 'url' && typeof record.url === 'string') return httpsUrl(record.url)
+  if (Array.isArray(record.rich_text)) {
+    for (const part of record.rich_text) {
+      if (part && typeof part.href === 'string') {
+        const url = httpsUrl(part.href)
+        if (url) return url
+      }
+      if (part && typeof part.plain_text === 'string') {
+        const url = httpsUrl(part.plain_text)
+        if (url) return url
+      }
+    }
+  }
+  if (record.formula?.type === 'string' && typeof record.formula.string === 'string') {
+    return httpsUrl(record.formula.string)
+  }
+  return null
 }
 
 function readInstant(value: unknown): string | null {

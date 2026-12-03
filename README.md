@@ -53,6 +53,7 @@ cp .env.local.example .env.local
 | `NOTION_TOKEN` | No | Read-only internal integration token for the Prima Visual Edit database. When set, a linked client sees Video progress on `/portal`, and Clients can pick a Notion page. When unset, or if Notion errors, that section is hidden. |
 | `BLOB_READ_WRITE_TOKEN` | For reference photos | Read-write token for a **public** Vercel Blob store. Clients attach screenshots to each video's script. When unset, the rest of the brief still submits. Do not commit the token. |
 | `GOOGLE_REVIEW_URL` | No | Public Google review link. After a client sends a portal rating, the thank-you step shows **Leave us a Google review** for every star rating until they open that link once. When unset, or when the value is not an http(s) URL, the button is skipped and private ratings are still saved. Do not commit a real review URL. |
+| `PRIMA_WRAPPED_ENABLED` | No | Set to `true` to show Prima Wrapped to clients who have been published. Leave unset to keep the portal unchanged. Staff can still edit and preview from Clients while this is unset. Do not set it in production until the recap is ready. |
 
 ### Setting up Neon Postgres
 
@@ -163,6 +164,23 @@ Until `google_review_clicked_at` is set, the thank-you step includes **Leave us 
 
 Staff see each client's latest rating and average on **Clients**, plus the overall average and a newest-first list with notes. That page stays behind the dashboard password.
 
+### Prima Wrapped
+
+A 2026 recap for clients Larry publishes. It stays off until `PRIMA_WRAPPED_ENABLED=true`. With the variable unset, the portal home does not show the announcement and `/portal/wrapped` is not found. Staff still open **2026 Wrapped** on a client in the dashboard, fill the year, and preview the slides.
+
+On **Clients → 2026 Wrapped** for one client:
+
+- **Published** shows that client the announcement (“Your 2026 Prima Wrapped is here”) at the top of the portal, linking to their slides. Dismissing it hides the bar in that browser. The page stays available.
+- Shoot count is prefilled from portal bookings in 2026 (Chicago dates). Cancelled visits, discovery calls, and rows waiting in Needs review are not counted. Edit the number to keep yours. **Use booking count** lets a later refresh replace it again.
+- Video count is prefilled from the Prima Visual Edit database, read-only, for the Notion client linked on the roster. Delivered means Completed, Sent for Approval, or Client Revision. The year is Date Shot, or Completed Date when Date Shot is empty. If a type property exists (Type, Video Type, Format, and similar), reels and walkthroughs are split out. A few videos may be missing from Notion, so check the list before publishing. **Refresh counts** reads Notion again and updates only the numbers you have not locked.
+- Top video is a pick list of those delivered videos (title, date, type, link when the database has one). Notion links stay on the staff page. Clearing the title hides that slide.
+- Optional fields: custom headline, award, neighborhoods (one per line), a result such as listings sold, and an https link to Larry’s video message (a file, YouTube, or Vimeo). Empty stats hide their slides. A missing video message skips that slide.
+- **Create share link** makes an unguessable public URL. It shows the slides only, not the portal, the private scheduling link, or Frame.io. It works after the client is published and the feature flag is on. **Revoke** kills that URL. The database stores a hash and a ciphertext, not the raw token.
+
+The first portal, roster, or ingest request after deploy creates `client_wrapped` with `CREATE TABLE IF NOT EXISTS`. That is the migration. It does not write a row for anyone. Do not run a seed against production, and do not set `PRIMA_WRAPPED_ENABLED` in production until the recaps are filled in.
+
+An example story for a fictional realtor, Maya Reyes of Reyes Home Group, is at `/dashboard/wrapped/example` while you are signed in to the dashboard.
+
 ### Cycle rules
 
 The renewal date is the day a new cycle starts. On that morning in America/Chicago the plan resets to its monthly count (1, 2, or 4) and the renewal date moves forward one month. The billing day is remembered, so a plan that renews on the 31st uses the last day of a short month and returns to the 31st afterward (January 31 → February 28/29 → March 31).
@@ -171,7 +189,7 @@ Only appointment types in the dashboard list **Shoots that count** use up a shoo
 
 ### Storage
 
-The portal uses the Neon database the brief form already uses (`POSTGRES_URL`). New tables (`clients`, `client_emails`, `appointments`, `magic_links`, `portal_sessions`, `portal_settings`, `client_portal_links`, `portal_link_attempts`, `video_stage_memory`, `client_ratings`) are created on the first portal, roster, or ingest request, and `clients.notion_client_id`, `clients.last_prompted_at`, and `clients.google_review_clicked_at` are added the same way. `client_ratings` stores the client id, stars, note, `created_at`, and whether that rating's Google link was opened. Hub tables (`leads`, `lead_stage_events`, `lead_touches`, `hub_plan_prices`, `hub_client_prices`, `hub_magic_links`, `hub_sessions`, `hub_code_attempts`) are created the same way, on the first hub sign-in request or the first discovery-call or website-lead ingest. `hub_magic_links` gains `code_hash`, `code_salt`, `code_attempts`, and `code_used_at` with `ADD COLUMN IF NOT EXISTS` on that same request. Existing link rows stay valid; those columns start empty. The raw sign-in code is not stored. `briefs.notion_edit_page_id` and `briefs.notion_edit_link` are added with `ADD COLUMN IF NOT EXISTS` the first time briefs are read. Existing brief rows stay as they are; the new columns start empty. `client_emails` only stores addresses beyond the primary, so existing clients are unchanged. No second database, no manual migration, and no paid plan.
+The portal uses the Neon database the brief form already uses (`POSTGRES_URL`). New tables (`clients`, `client_emails`, `appointments`, `magic_links`, `portal_sessions`, `portal_settings`, `client_portal_links`, `portal_link_attempts`, `video_stage_memory`, `client_ratings`, `client_wrapped`) are created on the first portal, roster, or ingest request, and `clients.notion_client_id`, `clients.last_prompted_at`, and `clients.google_review_clicked_at` are added the same way. `client_wrapped` is one row per client per year and starts empty. Nothing is published until staff save a row. `client_ratings` stores the client id, stars, note, `created_at`, and whether that rating's Google link was opened. Hub tables (`leads`, `lead_stage_events`, `lead_touches`, `hub_plan_prices`, `hub_client_prices`, `hub_magic_links`, `hub_sessions`, `hub_code_attempts`) are created the same way, on the first hub sign-in request or the first discovery-call or website-lead ingest. `hub_magic_links` gains `code_hash`, `code_salt`, `code_attempts`, and `code_used_at` with `ADD COLUMN IF NOT EXISTS` on that same request. Existing link rows stay valid; those columns start empty. The raw sign-in code is not stored. `briefs.notion_edit_page_id` and `briefs.notion_edit_link` are added with `ADD COLUMN IF NOT EXISTS` the first time briefs are read. Existing brief rows stay as they are; the new columns start empty. `client_emails` only stores addresses beyond the primary, so existing clients are unchanged. No second database, no manual migration, and no paid plan.
 
 Do not run `npm run seed:portal` against production. After deploy, set the hub env vars, sign in at `/hub` once (or send one discovery-call POST). That first request runs `CREATE TABLE IF NOT EXISTS`. It does not rewrite portal rows. A preview that shares the production `POSTGRES_URL` creates those tables in production on that first authenticated request. That is the migration. It is idempotent.
 
