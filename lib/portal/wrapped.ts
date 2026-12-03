@@ -32,6 +32,7 @@ export function publicShareVisible(args: { enabled: boolean; published: boolean;
 
 export interface WrappedStats {
   shoots: number | null
+  shootsDetail: string
   shootsOverridden: boolean
   videosDelivered: number | null
   videosDeliveredOverridden: boolean
@@ -83,6 +84,7 @@ export interface WrappedEditorFields {
   awardText: string
   videoMessageUrl: string
   shoots: string
+  shootsDetail: string
   videosDelivered: string
   reels: string
   walkthroughs: string
@@ -105,6 +107,7 @@ export interface WrappedSuggestion {
 export function emptyWrappedStats(): WrappedStats {
   return {
     shoots: null,
+    shootsDetail: '',
     shootsOverridden: false,
     videosDelivered: null,
     videosDeliveredOverridden: false,
@@ -167,6 +170,7 @@ export function parseWrappedStats(value: unknown): WrappedStats {
   if (!record) return empty
   return {
     shoots: countOrNull(record.shoots),
+    shootsDetail: clip(record.shootsDetail, 80),
     shootsOverridden: record.shootsOverridden === true,
     videosDelivered: countOrNull(record.videosDelivered),
     videosDeliveredOverridden: record.videosDeliveredOverridden === true,
@@ -394,6 +398,7 @@ export function fieldsFromRecord(record: WrappedRecord | null, suggestion: Wrapp
     awardText: record?.awardText ?? '',
     videoMessageUrl: record?.videoMessageUrl ?? '',
     shoots: locks.shoots ? countText(stats.shoots) : countText(suggestion.shoots),
+    shootsDetail: stats.shootsDetail,
     videosDelivered: locks.videosDelivered ? countText(stats.videosDelivered) : countText(suggestion.videosDelivered),
     reels: locks.reels ? countText(stats.reels) : countText(suggestion.reels),
     walkthroughs: locks.walkthroughs ? countText(stats.walkthroughs) : countText(suggestion.walkthroughs),
@@ -480,6 +485,7 @@ export function parseWrappedSave(body: unknown): { ok: true; value: WrappedDraft
       videoMessageUrl: videoMessageUrl ? httpsUrl(videoMessageUrl) : null,
       stats: {
         shoots: shoots.value,
+        shootsDetail: clip(record.shootsDetail, 80),
         shootsOverridden: locks.shoots,
         videosDelivered: videos.value,
         videosDeliveredOverridden: locks.videosDelivered,
@@ -544,6 +550,7 @@ export interface WrappedSlideInput {
   awardText: string
   videoMessageUrl: string | null
   shoots: number | null
+  shootsDetail?: string
   videosDelivered: number | null
   reels: number | null
   walkthroughs: number | null
@@ -592,12 +599,14 @@ export function buildWrappedSlides(input: WrappedSlideInput): WrappedSlide[] {
     stats: introStats.slice(0, 3),
   })
   if (shoots != null) {
+    const shootsDetail = clip(input.shootsDetail, 80)
     slides.push({
       id: 'shoots',
       kind: 'stat',
       kicker: 'This year',
       value: String(shoots),
       label: unit(shoots, 'shoot together', 'shoots together'),
+      ...(shootsDetail ? { detail: shootsDetail } : {}),
     })
   }
   if (videos != null) {
@@ -711,6 +720,7 @@ export function slidesFromStats(args: {
     awardText: args.awardText,
     videoMessageUrl: args.videoMessageUrl,
     shoots: args.stats.shoots,
+    shootsDetail: args.stats.shootsDetail,
     videosDelivered: args.stats.videosDelivered,
     reels: args.stats.reels,
     walkthroughs: args.stats.walkthroughs,
@@ -749,6 +759,7 @@ export function slidesFromFields(args: {
     awardText: args.fields.awardText,
     videoMessageUrl: args.fields.videoMessageUrl.trim() || null,
     shoots: previewCount(args.fields.shoots),
+    shootsDetail: args.fields.shootsDetail,
     videosDelivered: previewCount(args.fields.videosDelivered),
     reels: previewCount(args.fields.reels),
     walkthroughs: previewCount(args.fields.walkthroughs),

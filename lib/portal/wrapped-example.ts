@@ -22,6 +22,7 @@ export function exampleWrappedRecord(): WrappedRecord {
     videoMessageUrl: null,
     stats: {
       shoots: 14,
+      shootsDetail: '9 as a team, 5 solo',
       shootsOverridden: true,
       videosDelivered: 22,
       videosDeliveredOverridden: true,

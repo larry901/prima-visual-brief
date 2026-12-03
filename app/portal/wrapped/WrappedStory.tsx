@@ -174,7 +174,9 @@ function clampIndex(index: number, count: number): number {
 
 function slideText(slide: WrappedSlide): string {
   if (slide.kind === 'intro') return `${slide.clientName}. ${slide.headline}`
-  if (slide.kind === 'stat') return `${slide.kicker}. ${slide.value}. ${slide.label}`
+  if (slide.kind === 'stat') {
+    return `${slide.kicker}. ${slide.value}. ${slide.label}${slide.detail ? `. ${slide.detail}` : ''}`
+  }
   if (slide.kind === 'neighborhoods') return `${slide.title}. ${slide.items.join(', ')}`
   if (slide.kind === 'video') return slide.title
   if (slide.kind === 'result') return slide.line
@@ -242,6 +244,7 @@ function SlideView({ slide }: { slide: WrappedSlide }) {
       <p className="wrapped-kicker">{slide.kicker}</p>
       <p className={long ? 'wrapped-value is-long' : 'wrapped-value'}>{slide.value}</p>
       <p className="wrapped-label">{slide.label}</p>
+      {slide.detail ? <p className="wrapped-detail">{slide.detail}</p> : null}
     </div>
   )
 }
