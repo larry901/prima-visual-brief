@@ -957,6 +957,12 @@ body:has(.hub-root) {
   line-height: 1.02;
   letter-spacing: -0.04em;
 }
+.wrapped-detail {
+  margin: 12px 0 0;
+  color: #839290;
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
 .wrapped-intro-stats,
 .wrapped-places {
   list-style: none;
