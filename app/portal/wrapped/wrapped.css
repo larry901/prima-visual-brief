@@ -392,6 +392,9 @@
 }
 .wrapped-example-note { color: var(--gold); letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; font-size: 0.58rem; }
 .wrapped-share-places { color: var(--gold); font-weight: 600; }
+.theme-share .wrapped-share-places,
+.theme-share .wrapped-example-note,
+.theme-share .wrapped-footer { color: #ffffff; }
 .theme-award .wrapped-example-note,
 .theme-award .wrapped-share-places,
 .theme-award .wrapped-footer { color: #000000; }
