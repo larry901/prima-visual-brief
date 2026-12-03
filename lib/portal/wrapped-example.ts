@@ -35,7 +35,6 @@ export function exampleWrappedRecord(): WrappedRecord {
       topVideoThumbnail: '/wrapped/example-still.svg',
       topVideoOverridden: true,
       listingsFilmed: 14,
-      listingsSold: 9,
     },
     shareTokenHash: null,
     shareTokenCipher: null,

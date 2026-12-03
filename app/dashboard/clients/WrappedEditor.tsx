@@ -370,14 +370,9 @@ export default function WrappedEditor({
             )}
           </Field>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Listings filmed" hint="Leave blank to hide that half. The slide reads “14 Filmed, 9 Sold”.">
-              <input className="input" inputMode="numeric" value={fields.listingsFilmed} onChange={(event) => update({ listingsFilmed: event.target.value })} />
-            </Field>
-            <Field label="Listings sold" hint="Leave blank to hide that half. Both blank hides the slide.">
-              <input className="input" inputMode="numeric" value={fields.listingsSold} onChange={(event) => update({ listingsSold: event.target.value })} />
-            </Field>
-          </div>
+          <Field label="Listings filmed" hint="The Result slide reads “14 Filmed”. Leave blank to hide it.">
+            <input className="input" inputMode="numeric" value={fields.listingsFilmed} onChange={(event) => update({ listingsFilmed: event.target.value })} />
+          </Field>
 
           {error && <p className="text-sm text-red-700">{error}</p>}
           {message && <p className="text-sm text-brand-muted">{message}</p>}

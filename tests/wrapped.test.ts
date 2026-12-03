@@ -12,7 +12,6 @@ import {
   countYearShoots,
   fieldsFromRecord,
   fillUnlocked,
-  listingResultLine,
   parseWrappedSave,
   primaWrappedEnabled,
   publicShareVisible,
@@ -85,7 +84,6 @@ function baseSlides(overrides: Partial<WrappedSlideInput> = {}): WrappedSlideInp
     topVideoDetail: '',
     topVideoThumbnail: '',
     listingsFilmed: null,
-    listingsSold: null,
     shareUrl: null,
     ...overrides,
   }
@@ -319,20 +317,18 @@ describe('Wrapped slides', () => {
     }
     const result = full.find((slide) => slide.id === 'result')
     assert.equal(result?.kind, 'result')
-    if (result?.kind === 'result') assert.equal(result.line, '14 Filmed, 9 Sold')
+    if (result?.kind === 'result') assert.equal(result.line, '14 Filmed')
     const filmedOnly = buildWrappedSlides(baseSlides({ listingsFilmed: 3 }))
     const filmed = filmedOnly.find((slide) => slide.id === 'result')
     if (filmed?.kind === 'result') assert.equal(filmed.line, '3 Filmed')
-    const soldOnly = buildWrappedSlides(baseSlides({ listingsSold: 0 }))
-    const sold = soldOnly.find((slide) => slide.id === 'result')
-    if (sold?.kind === 'result') assert.equal(sold.line, '0 Sold')
-    assert.equal(listingResultLine(null, null), null)
+    assert.equal(buildWrappedSlides(baseSlides()).some((slide) => slide.id === 'result'), false)
     const blob = JSON.stringify(full)
     assert.equal(blob.includes('schedule'), false)
     assert.equal(blob.includes('frame.io'), false)
     assert.equal(blob.includes('Book your 2027'), false)
     assert.equal(blob.includes('@'), false)
     assert.equal(blob.includes(WRAPPED_EXAMPLE.name), true)
+    assert.equal(/sold/i.test(blob), false)
     assert.equal(thumbnailFromLink('https://www.youtube.com/watch?v=abcdefghijk'), 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg')
     assert.equal(thumbnailFromLink('https://vimeo.com/123456'), null)
     assert.equal(thumbnailFromLink('https://example.com/still.jpg'), 'https://example.com/still.jpg')
@@ -398,7 +394,6 @@ describe('Wrapped editor locks', () => {
       topVideoDetail: '',
       topVideoThumbnail: '',
       listingsFilmed: '',
-      listingsSold: '',
       locks: { shoots: true, videosDelivered: false, reels: false, walkthroughs: false, topVideo: false },
     })
     assert.equal(bad.ok, false)
@@ -416,7 +411,6 @@ describe('Wrapped editor locks', () => {
       topVideoDetail: '',
       topVideoThumbnail: 'not a url',
       listingsFilmed: '14',
-      listingsSold: 'nope',
       locks: { shoots: true, videosDelivered: true, reels: false, walkthroughs: false, topVideo: true },
     })
     assert.equal(saved.ok, false)
@@ -434,7 +428,6 @@ describe('Wrapped editor locks', () => {
       topVideoDetail: 'March 2, 2026',
       topVideoThumbnail: 'https://www.youtube.com/watch?v=abcdefghijk',
       listingsFilmed: '14',
-      listingsSold: '9',
       locks: { shoots: true, videosDelivered: true, reels: false, walkthroughs: false, topVideo: true },
     })
     assert.equal(good.ok, true)
@@ -446,7 +439,6 @@ describe('Wrapped editor locks', () => {
       assert.deepEqual(good.value.stats.neighborhoods, ['The Heights', 'Montrose'])
       assert.equal(good.value.videoMessageUrl, 'https://youtu.be/abcdefghijk')
       assert.equal(good.value.stats.listingsFilmed, 14)
-      assert.equal(good.value.stats.listingsSold, 9)
       assert.equal(good.value.stats.topVideoThumbnail, 'https://www.youtube.com/watch?v=abcdefghijk')
     }
   })
@@ -470,7 +462,6 @@ describe('Wrapped share links', () => {
       topVideoDetail: '',
       topVideoThumbnail: '',
       listingsFilmed: '',
-      listingsSold: '',
       locks: { shoots: true, videosDelivered: true, reels: false, walkthroughs: false, topVideo: false },
     })
     assert.equal(draft.ok, true)
@@ -495,7 +486,6 @@ describe('Wrapped share links', () => {
       topVideoDetail: '',
       topVideoThumbnail: '',
       listingsFilmed: '',
-      listingsSold: '',
       locks: { shoots: true, videosDelivered: true, reels: false, walkthroughs: false, topVideo: false },
     })
     assert.equal(again.ok, true)

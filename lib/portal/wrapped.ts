@@ -46,7 +46,6 @@ export interface WrappedStats {
   topVideoThumbnail: string
   topVideoOverridden: boolean
   listingsFilmed: number | null
-  listingsSold: number | null
 }
 
 export interface WrappedRecord {
@@ -92,7 +91,6 @@ export interface WrappedEditorFields {
   topVideoDetail: string
   topVideoThumbnail: string
   listingsFilmed: string
-  listingsSold: string
   locks: WrappedLocks
 }
 
@@ -120,7 +118,6 @@ export function emptyWrappedStats(): WrappedStats {
     topVideoThumbnail: '',
     topVideoOverridden: false,
     listingsFilmed: null,
-    listingsSold: null,
   }
 }
 
@@ -182,16 +179,14 @@ export function parseWrappedStats(value: unknown): WrappedStats {
     topVideoDetail: typeof record.topVideoDetail === 'string' ? record.topVideoDetail.trim().slice(0, 180) : '',
     topVideoThumbnail: typeof record.topVideoThumbnail === 'string' ? record.topVideoThumbnail.trim().slice(0, 500) : '',
     topVideoOverridden: record.topVideoOverridden === true,
-    listingsFilmed: countOrNull(record.listingsFilmed) ?? legacyListingCount(record, 'film'),
-    listingsSold: countOrNull(record.listingsSold) ?? legacyListingCount(record, 'sold'),
+    listingsFilmed: countOrNull(record.listingsFilmed) ?? legacyFilmedCount(record),
   }
 }
 
-/** Older rows stored one free-text result. Keep a sold or filmed number if that is what it was. */
-function legacyListingCount(record: Record<string, unknown>, kind: 'film' | 'sold'): number | null {
+/** An early draft stored one free-text result. Keep it only when that text was a filmed count. */
+function legacyFilmedCount(record: Record<string, unknown>): number | null {
   const label = typeof record.resultLabel === 'string' ? record.resultLabel : ''
-  if (kind === 'sold' && !/sold/i.test(label)) return null
-  if (kind === 'film' && !/film/i.test(label)) return null
+  if (!/film/i.test(label) || /sold/i.test(label)) return null
   return countOrNull(record.resultValue)
 }
 
@@ -407,7 +402,6 @@ export function fieldsFromRecord(record: WrappedRecord | null, suggestion: Wrapp
     topVideoDetail: stats.topVideoDetail,
     topVideoThumbnail: stats.topVideoThumbnail,
     listingsFilmed: countText(stats.listingsFilmed),
-    listingsSold: countText(stats.listingsSold),
     locks,
   }
 }
@@ -468,8 +462,6 @@ export function parseWrappedSave(body: unknown): { ok: true; value: WrappedDraft
   }
   const filmed = parseCountField(record.listingsFilmed, 'Listings filmed')
   if (!filmed.ok) return filmed
-  const sold = parseCountField(record.listingsSold, 'Listings sold')
-  if (!sold.ok) return sold
   const thumbnail = clip(record.topVideoThumbnail, 500)
   if (thumbnail && !httpsUrl(thumbnail) && !(thumbnail.startsWith('/') && !thumbnail.startsWith('//'))) {
     return { ok: false, error: 'The top-video thumbnail must be an https link, or a YouTube or Vimeo link.' }
@@ -501,7 +493,6 @@ export function parseWrappedSave(body: unknown): { ok: true; value: WrappedDraft
         topVideoThumbnail: thumbnail,
         topVideoOverridden: locks.topVideo,
         listingsFilmed: filmed.value,
-        listingsSold: sold.value,
       },
     },
   }
@@ -530,7 +521,7 @@ export type WrappedSlide =
   | { id: string; kind: 'stat'; kicker: string; value: string; label: string; detail?: string }
   | { id: string; kind: 'neighborhoods'; kicker: string; title: string; items: string[] }
   | { id: string; kind: 'video'; kicker: string; title: string; videoUrl: string }
-  | { id: string; kind: 'result'; filmed: number | null; sold: number | null; line: string }
+  | { id: string; kind: 'result'; filmed: number; line: string }
   | {
       id: string
       kind: 'share'
@@ -561,7 +552,6 @@ export interface WrappedSlideInput {
   topVideoDetail: string
   topVideoThumbnail: string
   listingsFilmed: number | null
-  listingsSold: number | null
   shareUrl: string | null
 }
 
@@ -588,13 +578,10 @@ export function buildWrappedSlides(input: WrappedSlideInput): WrappedSlide[] {
   const neighborhoods = input.neighborhoods.map((item) => item.trim()).filter(Boolean).slice(0, 8)
   const headline = input.headline.trim() || 'Your year on film.'
   const filmed = wholeCount(input.listingsFilmed)
-  const sold = wholeCount(input.listingsSold)
-  const resultLine = listingResultLine(filmed, sold)
   const introStats: { value: string; label: string }[] = []
   if (shoots != null) introStats.push({ value: String(shoots), label: unit(shoots, 'shoot', 'shoots') })
   if (videos != null) introStats.push({ value: String(videos), label: unit(videos, 'video', 'videos') })
-  if (introStats.length < 3 && sold != null) introStats.push({ value: String(sold), label: 'sold' })
-  else if (introStats.length < 3 && filmed != null) introStats.push({ value: String(filmed), label: 'filmed' })
+  if (introStats.length < 3 && filmed != null) introStats.push({ value: String(filmed), label: 'filmed' })
   slides.push({
     id: 'intro',
     kind: 'intro',
@@ -667,8 +654,8 @@ export function buildWrappedSlides(input: WrappedSlideInput): WrappedSlide[] {
       label: 'Your 2026 award',
     })
   }
-  if (resultLine && (filmed != null || sold != null)) {
-    slides.push({ id: 'result', kind: 'result', filmed, sold, line: resultLine })
+  if (filmed != null) {
+    slides.push({ id: 'result', kind: 'result', filmed, line: `${filmed} Filmed` })
   }
   const videoUrl = input.videoMessageUrl ? httpsUrl(input.videoMessageUrl) : null
   if (videoUrl) {
@@ -705,12 +692,6 @@ function wholeCount(value: number | null | undefined): number | null {
   return value
 }
 
-export function listingResultLine(filmed: number | null, sold: number | null): string | null {
-  const parts: string[] = []
-  if (filmed != null) parts.push(`${filmed} Filmed`)
-  if (sold != null) parts.push(`${sold} Sold`)
-  return parts.length > 0 ? parts.join(', ') : null
-}
 
 export function slidesFromStats(args: {
   year: number
@@ -738,7 +719,6 @@ export function slidesFromStats(args: {
     topVideoDetail: args.stats.topVideoDetail,
     topVideoThumbnail: args.stats.topVideoThumbnail,
     listingsFilmed: args.stats.listingsFilmed,
-    listingsSold: args.stats.listingsSold,
     shareUrl: args.shareUrl,
   })
 }
@@ -777,7 +757,6 @@ export function slidesFromFields(args: {
     topVideoDetail: args.fields.topVideoDetail,
     topVideoThumbnail: args.fields.topVideoThumbnail,
     listingsFilmed: blankableCount(args.fields.listingsFilmed),
-    listingsSold: blankableCount(args.fields.listingsSold),
     shareUrl: args.shareUrl,
   })
 }
