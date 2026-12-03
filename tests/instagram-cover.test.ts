@@ -59,6 +59,7 @@ describe('Instagram URL detection', () => {
     assert.equal(reel?.canonicalUrl, `https://www.instagram.com/reel/${REEL}/`)
     assert.equal(reel?.embedUrl, `https://www.instagram.com/reel/${REEL}/embed/captioned/`)
     assert.equal(reel?.mediaUrl, `https://www.instagram.com/reel/${REEL}/media/?size=l`)
+    assert.equal(reel?.postMediaUrl, `https://www.instagram.com/p/${REEL}/media/?size=l`)
 
     const reels = parseInstagramMediaUrl(`https://instagram.com/reels/${REEL}`)
     assert.equal(reels?.canonicalUrl, `https://www.instagram.com/reel/${REEL}/`)
@@ -179,6 +180,22 @@ describe('Instagram cover fetch', () => {
     assert.equal(fetchImpl.calls.includes(media.mediaUrl), false)
   })
 
+  it('uses the post media redirect when the reel media URL is missing', async () => {
+    const media = parseInstagramMediaUrl(`https://www.instagram.com/reel/${REEL}/`)
+    assert.ok(media)
+    const cdn = 'https://scontent.cdninstagram.com/v/fake/from-post-media.jpg'
+    const fetchImpl = tracked((url) => {
+      if (url === media?.canonicalUrl || url === media?.embedUrl) return htmlResponse('<html><title>Login</title></html>')
+      if (url === media?.mediaUrl) return htmlResponse('missing', 404)
+      if (url === media?.postMediaUrl) return new Response(null, { status: 302, headers: { location: cdn } })
+      if (url === cdn) return jpegResponse()
+      throw new Error(`unexpected ${url}`)
+    })
+    const pulled = await pullInstagramCover(media, fetchImpl)
+    assert.equal(pulled?.method, 'media')
+    assert.equal(fetchImpl.calls.includes(media.postMediaUrl), true)
+  })
+
   it('follows the media redirect when the pages have no cover', async () => {
     const media = parseInstagramMediaUrl(`https://www.instagram.com/reel/${REEL}/`)
     assert.ok(media)
@@ -207,7 +224,9 @@ describe('Instagram cover fetch', () => {
         )
       }
       if (url === media?.embedUrl) return htmlResponse('<html></html>')
-      if (url === media?.mediaUrl) return new Response(null, { status: 302, headers: { location: 'https://169.254.169.254/latest' } })
+      if (url === media?.mediaUrl || url === media?.postMediaUrl) {
+        return new Response(null, { status: 302, headers: { location: 'https://169.254.169.254/latest' } })
+      }
       throw new Error(`unexpected ${url}`)
     })
     const pulled = await pullInstagramCover(media, fetchImpl)
@@ -229,7 +248,7 @@ describe('Instagram cover fetch', () => {
         })
       }
       if (url === media?.embedUrl) return htmlResponse('<html></html>')
-      if (url === media?.mediaUrl) return htmlResponse('<html>login</html>', 200)
+      if (url === media?.mediaUrl || url === media?.postMediaUrl) return htmlResponse('<html>login</html>', 200)
       throw new Error(`unexpected ${url}`)
     })
     assert.equal(await pullInstagramCover(media, fetchImpl), null)

@@ -69,8 +69,12 @@ export async function pullInstagramCover(media: InstagramMedia, fetchImpl: Insta
       if (image) return { ...image, method: 'embed' }
     }
   }
-  const fromMedia = await readImage(media.mediaUrl, fetchImpl, deadline)
-  if (fromMedia) return { ...fromMedia, method: 'media' }
+  const mediaUrls = [media.mediaUrl]
+  if (media.postMediaUrl !== media.mediaUrl) mediaUrls.push(media.postMediaUrl)
+  for (const mediaUrl of mediaUrls) {
+    const fromMedia = await readImage(mediaUrl, fetchImpl, deadline)
+    if (fromMedia) return { ...fromMedia, method: 'media' }
+  }
   return null
 }
 

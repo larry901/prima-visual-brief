@@ -12,7 +12,10 @@ export interface InstagramMedia {
   /** Query and hash removed. `/reels/` is folded into `/reel/`. */
   canonicalUrl: string
   embedUrl: string
+  /** Kind-specific `/media/?size=l` URL. Reels also have `postMediaUrl`. */
   mediaUrl: string
+  /** Instagram serves the image redirect for reels on `/p/<code>/media/`. */
+  postMediaUrl: string
 }
 
 export function parseInstagramMediaUrl(raw: string): InstagramMedia | null {
@@ -51,6 +54,7 @@ function parseInstagramUrl(value: string): InstagramMedia | null {
       canonicalUrl,
       embedUrl: `${canonicalUrl}embed/captioned/`,
       mediaUrl: `${canonicalUrl}media/?size=l`,
+      postMediaUrl: `https://www.instagram.com/p/${code}/media/?size=l`,
     }
   }
   return null
