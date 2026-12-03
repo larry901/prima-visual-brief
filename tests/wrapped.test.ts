@@ -315,6 +315,7 @@ describe('Wrapped slides', () => {
     if (ending.kind === 'share') {
       assert.equal(ending.shareUrl, 'https://example.com/wrapped/reyes-home-group')
       assert.equal(ending.thumbnailUrl, '/wrapped/example-still.svg')
+      assert.deepEqual(ending.stats.map((stat) => stat.label), ['shoots', 'videos', 'filmed'])
     }
     const result = full.find((slide) => slide.id === 'result')
     assert.equal(result?.kind, 'result')

@@ -684,7 +684,6 @@ export function buildWrappedSlides(input: WrappedSlideInput): WrappedSlide[] {
   if (shoots != null) shareStats.push({ value: String(shoots), label: unit(shoots, 'shoot', 'shoots') })
   if (videos != null) shareStats.push({ value: String(videos), label: unit(videos, 'video', 'videos') })
   if (filmed != null) shareStats.push({ value: String(filmed), label: 'filmed' })
-  if (sold != null) shareStats.push({ value: String(sold), label: 'sold' })
   slides.push({
     id: 'share',
     kind: 'share',

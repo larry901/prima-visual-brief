@@ -1071,8 +1071,9 @@ body:has(.hub-root) {
 .wrapped-share-stats {
   list-style: none;
   display: grid;
-  gap: 10px;
-  margin: 16px 0 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0 0;
   padding: 0;
 }
 .wrapped-share-stats strong {
