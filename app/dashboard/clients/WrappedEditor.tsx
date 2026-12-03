@@ -1,9 +1,12 @@
 'use client'
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
+import { prepareScriptPhoto } from '@/app/brief/prepare-script-photo'
+import WrappedStory from '@/app/portal/wrapped/WrappedStory'
 import { copyText } from '@/lib/copy-text'
 import { formatLongDate } from '@/lib/portal/cycle'
+import { INSTAGRAM_COVER_ERROR, isInstagramCdnUrl, isPortalBlobUrl, parseInstagramMediaUrl } from '@/lib/portal/instagram-url'
 import {
   fieldsFromRecord,
   fillUnlocked,
@@ -16,7 +19,69 @@ import {
   type WrappedRecord,
   type WrappedSuggestion,
 } from '@/lib/portal/wrapped'
-import WrappedStory from '@/app/portal/wrapped/WrappedStory'
+
+const STILL_ACCEPT = 'image/*,image/heic,image/heif,.heic,.heif,.jpg,.jpeg,.png,.webp'
+
+type PreparedStill = { ok: true; value: string } | { ok: false; error: string }
+type CoverResult = { url: string } | { error: string }
+
+const coverFlights = new Map<string, Promise<CoverResult>>()
+const coverStored = new Map<string, string>()
+
+async function requestCover(clientId: number, canonicalUrl: string): Promise<CoverResult> {
+  const cached = coverStored.get(canonicalUrl)
+  if (cached) return { url: cached }
+  const existing = coverFlights.get(canonicalUrl)
+  if (existing) return existing
+  const job = fetchCover(clientId, canonicalUrl)
+    .then((result) => {
+      if ('url' in result) {
+        if (!isPortalBlobUrl(result.url)) return { error: INSTAGRAM_COVER_ERROR }
+        coverStored.set(canonicalUrl, result.url)
+      }
+      return result
+    })
+    .finally(() => {
+      coverFlights.delete(canonicalUrl)
+    })
+  coverFlights.set(canonicalUrl, job)
+  return job
+}
+
+async function fetchCover(clientId: number, url: string): Promise<CoverResult> {
+  try {
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(25000) : undefined
+    const response = await fetch(`/api/dashboard/clients/${clientId}/wrapped/image`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+      signal,
+    })
+    const data = (await response.json().catch(() => null)) as { url?: unknown; error?: unknown } | null
+    if (response.ok && data && typeof data.url === 'string') return { url: data.url }
+    if (typeof data?.error === 'string' && data.error) return { error: data.error }
+    return { error: INSTAGRAM_COVER_ERROR }
+  } catch {
+    return { error: INSTAGRAM_COVER_ERROR }
+  }
+}
+
+async function resolveExternalStill(raw: string): Promise<string | null> {
+  const trimmed = raw.trim()
+  const still = thumbnailFromLink(trimmed)
+  if (still && still !== trimmed) return still
+  const vimeoId = vimeoVideoId(trimmed)
+  if (!vimeoId) return null
+  try {
+    const response = await fetch(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(trimmed)}`)
+    if (!response.ok) return null
+    const data = (await response.json()) as { thumbnail_url?: unknown }
+    if (typeof data.thumbnail_url === 'string' && data.thumbnail_url.startsWith('https://')) return data.thumbnail_url
+  } catch {
+    // The card leaves the photo off when a still cannot be made.
+  }
+  return null
+}
 
 export default function WrappedEditor({
   clientId,
@@ -42,13 +107,20 @@ export default function WrappedEditor({
   const router = useRouter()
   const suggestionKey = JSON.stringify(suggestion)
   const [fields, setFields] = useState<WrappedEditorFields>(() => fieldsFromRecord(saved, suggestion))
+  const fieldsRef = useRef(fields)
+  const prepares = useRef<Record<string, () => Promise<PreparedStill>>>({})
+  const prepareSetters = useRef(new Map<string, (prepare: (() => Promise<PreparedStill>) | null) => void>())
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
-    setFields((current) => fillUnlocked(current, suggestion))
+    setFields((current) => {
+      const next = fillUnlocked(current, suggestion)
+      fieldsRef.current = next
+      return next
+    })
     // suggestionKey is the stable snapshot of the prefill. The object identity changes every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggestionKey])
@@ -66,10 +138,22 @@ export default function WrappedEditor({
   )
 
   const update = (patch: Partial<WrappedEditorFields>) => {
-    setFields((current) => ({ ...current, ...patch }))
+    const next = { ...fieldsRef.current, ...patch }
+    fieldsRef.current = next
+    setFields(next)
   }
   const lock = (key: keyof WrappedEditorFields['locks'], value: boolean) => {
-    setFields((current) => ({ ...current, locks: { ...current.locks, [key]: value } }))
+    update({ locks: { ...fieldsRef.current.locks, [key]: value } })
+  }
+  const setterFor = (key: string) => {
+    const existing = prepareSetters.current.get(key)
+    if (existing) return existing
+    const setter = (prepare: (() => Promise<PreparedStill>) | null) => {
+      if (prepare) prepares.current[key] = prepare
+      else delete prepares.current[key]
+    }
+    prepareSetters.current.set(key, setter)
+    return setter
   }
 
   const save = async () => {
@@ -77,14 +161,46 @@ export default function WrappedEditor({
     setError(null)
     setMessage(null)
     try {
+      const top = await (prepares.current.top?.() ??
+        Promise.resolve(
+          parseInstagramMediaUrl(fieldsRef.current.topVideoThumbnail) || isInstagramCdnUrl(fieldsRef.current.topVideoThumbnail)
+            ? { ok: false as const, error: INSTAGRAM_COVER_ERROR }
+            : { ok: true as const, value: fieldsRef.current.topVideoThumbnail },
+        ))
+      if (!top.ok) {
+        setError(top.error)
+        return
+      }
+      const listings: WrappedTopListing[] = []
+      for (let index = 0; index < fieldsRef.current.topListings.length; index += 1) {
+        const current = fieldsRef.current.topListings[index]
+        const prepared = await (prepares.current[`listing-${index}`]?.() ??
+          Promise.resolve(
+            parseInstagramMediaUrl(current.thumbnail) || isInstagramCdnUrl(current.thumbnail)
+              ? { ok: false as const, error: INSTAGRAM_COVER_ERROR }
+              : { ok: true as const, value: current.thumbnail },
+          ))
+        if (!prepared.ok) {
+          setError(prepared.error)
+          return
+        }
+        listings.push({ ...fieldsRef.current.topListings[index], thumbnail: prepared.value })
+      }
+      const payload: WrappedEditorFields = {
+        ...fieldsRef.current,
+        topVideoThumbnail: top.value,
+        topListings: listings,
+      }
+      fieldsRef.current = payload
+      setFields(payload)
       const response = await fetch(`/api/dashboard/clients/${clientId}/wrapped`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(fields),
+        body: JSON.stringify(payload),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.error || 'Could not save Wrapped')
-      setMessage(fields.published ? 'Published. Clients see it only while the feature flag is on.' : 'Saved. It stays hidden until you publish.')
+      setMessage(payload.published ? 'Published. Clients see it only while the feature flag is on.' : 'Saved. It stays hidden until you publish.')
       router.refresh()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save Wrapped')
@@ -115,48 +231,21 @@ export default function WrappedEditor({
   const pickCandidate = (id: string) => {
     const candidate = notion.candidates.find((item) => item.id === id)
     if (!candidate) return
-    setFields((current) => ({
-      ...current,
+    const current = fieldsRef.current
+    const fromLink = thumbnailFromLink(candidate.url ?? '')
+    const instagram = parseInstagramMediaUrl(candidate.url ?? '')
+    update({
       topVideoTitle: candidate.title,
       topVideoDetail: candidate.detail,
-      topVideoThumbnail: current.topVideoThumbnail.trim() || thumbnailFromLink(candidate.url ?? '') || current.topVideoThumbnail,
+      topVideoThumbnail: current.topVideoThumbnail.trim() || fromLink || instagram?.canonicalUrl || current.topVideoThumbnail,
       locks: { ...current.locks, topVideo: true },
-    }))
-  }
-
-  const resolveStill = async (raw: string): Promise<string | null> => {
-    const trimmed = raw.trim()
-    const still = thumbnailFromLink(trimmed)
-    if (still && still !== trimmed) return still
-    const vimeoId = vimeoVideoId(trimmed)
-    if (!vimeoId) return null
-    try {
-      const response = await fetch(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(trimmed)}`)
-      if (!response.ok) return null
-      const data = (await response.json()) as { thumbnail_url?: unknown }
-      if (typeof data.thumbnail_url === 'string' && data.thumbnail_url.startsWith('https://')) return data.thumbnail_url
-    } catch {
-      // The card leaves the photo off when a still cannot be made.
-    }
-    return null
-  }
-
-  const applyThumbnail = async () => {
-    const still = await resolveStill(fields.topVideoThumbnail)
-    if (still) update({ topVideoThumbnail: still })
+    })
   }
 
   const setListing = (index: number, patch: Partial<WrappedTopListing>) => {
-    setFields((current) => ({
-      ...current,
-      topListings: current.topListings.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)),
-    }))
-  }
-
-  const applyListingStill = async (index: number) => {
-    const raw = fields.topListings[index]?.thumbnail ?? ''
-    const still = await resolveStill(raw)
-    if (still) setListing(index, { thumbnail: still })
+    update({
+      topListings: fieldsRef.current.topListings.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)),
+    })
   }
 
   return (
@@ -365,34 +454,31 @@ export default function WrappedEditor({
                 lock('topVideo', true)
               }}
             />
-            <input
-              className="input mt-2"
-              inputMode="url"
-              value={fields.topVideoThumbnail}
-              maxLength={500}
-              placeholder="Thumbnail: https image, YouTube, or Vimeo"
-              onChange={(event) => {
-                update({ topVideoThumbnail: event.target.value })
-                lock('topVideo', true)
-              }}
-              onBlur={() => { void applyThumbnail() }}
-            />
-            <span className="mt-1 block text-brand-muted">
-              A YouTube link becomes its still. A Vimeo link is looked up when you leave the field. The card still works with no image.
-            </span>
-            {fields.locks.topVideo && (
-              <button
-                type="button"
-                className="mt-2 text-sm underline"
-                onClick={() => {
-                  update({ topVideoTitle: '', topVideoDetail: '', topVideoThumbnail: '' })
-                  lock('topVideo', false)
-                }}
-              >
-                Clear top video
-              </button>
-            )}
           </Field>
+          <StillField
+            id="top-video-still"
+            clientId={clientId}
+            value={fields.topVideoThumbnail}
+            placeholder="https image, YouTube, Vimeo, or Instagram"
+            ariaLabel="Top video thumbnail"
+            onValue={(topVideoThumbnail) => {
+              update({ topVideoThumbnail })
+              lock('topVideo', true)
+            }}
+            onReady={setterFor('top')}
+          />
+          {fields.locks.topVideo && (
+            <button
+              type="button"
+              className="mt-2 text-sm underline"
+              onClick={() => {
+                update({ topVideoTitle: '', topVideoDetail: '', topVideoThumbnail: '' })
+                lock('topVideo', false)
+              }}
+            >
+              Clear top video
+            </button>
+          )}
 
           <fieldset className="space-y-3">
             <legend className="text-sm font-medium">Top 5 listings</legend>
@@ -401,33 +487,34 @@ export default function WrappedEditor({
               An empty list hides the slide. Cards show rank, title, photo, and views only.
             </p>
             {fields.topListings.map((listing, index) => (
-              <div key={index} className="grid gap-2 sm:grid-cols-[auto_1fr_7rem]">
-                <span className="pt-2 text-sm font-medium text-brand-muted">{String(index + 1).padStart(2, '0')}</span>
-                <input
-                  className="input"
-                  value={listing.title}
-                  maxLength={80}
-                  placeholder="Listing title"
-                  aria-label={`Listing ${index + 1} title`}
-                  onChange={(event) => setListing(index, { title: event.target.value })}
-                />
-                <input
-                  className="input"
-                  value={listing.views}
-                  maxLength={24}
-                  placeholder="48.2K"
-                  aria-label={`Listing ${index + 1} views`}
-                  onChange={(event) => setListing(index, { views: event.target.value })}
-                />
-                <input
-                  className="input sm:col-start-2 sm:col-span-2"
-                  inputMode="url"
+              <div key={index} className="space-y-2 rounded-lg border border-brand-border p-3">
+                <div className="grid gap-2 sm:grid-cols-[auto_1fr_7rem]">
+                  <span className="self-center text-sm font-medium text-brand-muted">{String(index + 1).padStart(2, '0')}</span>
+                  <input
+                    className="input min-h-12"
+                    value={listing.title}
+                    maxLength={80}
+                    placeholder="Listing title"
+                    aria-label={`Listing ${index + 1} title`}
+                    onChange={(event) => setListing(index, { title: event.target.value })}
+                  />
+                  <input
+                    className="input min-h-12"
+                    value={listing.views}
+                    maxLength={24}
+                    placeholder="48.2K"
+                    aria-label={`Listing ${index + 1} views`}
+                    onChange={(event) => setListing(index, { views: event.target.value })}
+                  />
+                </div>
+                <StillField
+                  id={`listing-${index + 1}-still`}
+                  clientId={clientId}
                   value={listing.thumbnail}
-                  maxLength={500}
-                  placeholder="Image: https, YouTube, or Vimeo"
-                  aria-label={`Listing ${index + 1} image`}
-                  onChange={(event) => setListing(index, { thumbnail: event.target.value })}
-                  onBlur={() => { void applyListingStill(index) }}
+                  placeholder="https image, YouTube, Vimeo, or Instagram"
+                  ariaLabel={`Listing ${index + 1} image`}
+                  onValue={(thumbnail) => setListing(index, { thumbnail })}
+                  onReady={setterFor(`listing-${index}`)}
                 />
               </div>
             ))}
@@ -522,6 +609,216 @@ export default function WrappedEditor({
           </a>
         </p>
       </div>
+    </div>
+  )
+}
+
+function StillField({
+  id,
+  clientId,
+  value,
+  placeholder,
+  ariaLabel,
+  onValue,
+  onReady,
+}: {
+  id: string
+  clientId: number
+  value: string
+  placeholder: string
+  ariaLabel: string
+  onValue: (value: string) => void
+  onReady: (prepare: (() => Promise<PreparedStill>) | null) => void
+}) {
+  const [phase, setPhase] = useState<'idle' | 'fetch' | 'upload'>('idle')
+  const [fieldError, setFieldError] = useState<string | null>(null)
+  const [brokenPreview, setBrokenPreview] = useState(false)
+  const valueRef = useRef(value)
+  const onValueRef = useRef(onValue)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const generation = useRef(0)
+  const lastAttempt = useRef<string | null>(null)
+  const pullRef = useRef<(raw: string) => Promise<PreparedStill>>(async () => ({ ok: true, value: '' }))
+  const prepareRef = useRef<() => Promise<PreparedStill>>(async () => ({ ok: true, value: '' }))
+  valueRef.current = value
+  onValueRef.current = onValue
+  const hintId = `${id}-hint`
+  const errorId = `${id}-error`
+  const statusId = `${id}-status`
+  const preview = brokenPreview ? null : thumbnailFromLink(value)
+
+  pullRef.current = async (raw: string) => {
+    const parsed = parseInstagramMediaUrl(raw)
+    if (!parsed) return { ok: true, value: raw }
+    const ticket = ++generation.current
+    setPhase('fetch')
+    setFieldError(null)
+    const result = await requestCover(clientId, parsed.canonicalUrl)
+    if (ticket !== generation.current) {
+      return 'error' in result ? { ok: false, error: result.error } : { ok: true, value: result.url }
+    }
+    setPhase('idle')
+    if ('error' in result || !isPortalBlobUrl(result.url)) {
+      const error = 'error' in result ? result.error : INSTAGRAM_COVER_ERROR
+      setFieldError(error)
+      return { ok: false, error }
+    }
+    if (valueRef.current.trim() !== result.url) {
+      valueRef.current = result.url
+      onValueRef.current(result.url)
+    }
+    setBrokenPreview(false)
+    return { ok: true, value: result.url }
+  }
+
+  prepareRef.current = async () => {
+    const raw = valueRef.current.trim()
+    if (!raw) return { ok: true, value: '' }
+    if (isInstagramCdnUrl(raw)) {
+      setFieldError(INSTAGRAM_COVER_ERROR)
+      return { ok: false, error: INSTAGRAM_COVER_ERROR }
+    }
+    if (parseInstagramMediaUrl(raw)) return pullRef.current(raw)
+    const still = await resolveExternalStill(raw)
+    if (still && still !== raw) {
+      valueRef.current = still
+      onValueRef.current(still)
+      return { ok: true, value: still }
+    }
+    return { ok: true, value: raw }
+  }
+
+  useEffect(() => {
+    onReady(() => prepareRef.current())
+    return () => onReady(null)
+  }, [onReady])
+
+  useEffect(() => {
+    const parsed = parseInstagramMediaUrl(value)
+    if (!parsed) {
+      if (!value.trim()) lastAttempt.current = null
+      return
+    }
+    if (lastAttempt.current === parsed.canonicalUrl) return
+    const canonical = parsed.canonicalUrl
+    const handle = window.setTimeout(() => {
+      lastAttempt.current = canonical
+      void pullRef.current(value)
+    }, 200)
+    return () => window.clearTimeout(handle)
+  }, [value])
+
+  const upload = async (list: FileList | null) => {
+    const file = list?.[0]
+    if (!file) return
+    const ticket = ++generation.current
+    setPhase('upload')
+    setFieldError(null)
+    try {
+      const prepared = await prepareScriptPhoto(file)
+      if ('error' in prepared) {
+        setFieldError(prepared.error)
+        return
+      }
+      const body = new FormData()
+      body.set('file', prepared.file)
+      const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(25000) : undefined
+      const response = await fetch(`/api/dashboard/clients/${clientId}/wrapped/image`, { method: 'POST', body, signal })
+      const data = (await response.json().catch(() => null)) as { url?: unknown; error?: unknown } | null
+      if (ticket !== generation.current) return
+      if (!response.ok || !data || typeof data.url !== 'string' || !isPortalBlobUrl(data.url)) {
+        setFieldError(typeof data?.error === 'string' && data.error ? data.error : 'That photo could not be uploaded.')
+        return
+      }
+      valueRef.current = data.url
+      onValueRef.current(data.url)
+      setBrokenPreview(false)
+    } catch {
+      if (ticket === generation.current) setFieldError('That photo could not be uploaded.')
+    } finally {
+      if (ticket === generation.current) setPhase('idle')
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  const describedBy = [hintId, phase !== 'idle' ? statusId : null, fieldError ? errorId : null].filter(Boolean).join(' ')
+
+  return (
+    <div className="mt-2" data-wrapped-still={id} aria-busy={phase !== 'idle'}>
+      <label className="block font-medium" htmlFor={id}>
+        {ariaLabel}
+      </label>
+      <input
+        id={id}
+        className="input mt-2 min-h-12"
+        style={{ fontSize: 16 }}
+        inputMode="url"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        autoComplete="off"
+        value={value}
+        maxLength={500}
+        placeholder={placeholder}
+        aria-invalid={fieldError ? true : undefined}
+        aria-describedby={describedBy}
+        disabled={phase !== 'idle'}
+        onChange={(event) => {
+          setFieldError(isInstagramCdnUrl(event.target.value) ? INSTAGRAM_COVER_ERROR : null)
+          setBrokenPreview(false)
+          onValue(event.target.value)
+        }}
+        onBlur={() => {
+          const raw = valueRef.current.trim()
+          if (!raw || parseInstagramMediaUrl(raw) || isInstagramCdnUrl(raw)) return
+          void resolveExternalStill(raw).then((still) => {
+            if (still && still !== raw && valueRef.current.trim() === raw) onValueRef.current(still)
+          })
+        }}
+      />
+      <p id={hintId} className="mt-2 text-brand-muted">
+        YouTube becomes a still. Vimeo is looked up when you leave the field. An Instagram reel or post pulls its cover. Upload a photo if that does not work. iPhone HEIC is converted when the browser can read it.
+      </p>
+      {phase !== 'idle' && (
+        <p id={statusId} className="mt-2 text-brand-muted" aria-live="polite">
+          {phase === 'upload' ? 'Uploading…' : 'Pulling the cover from Instagram…'}
+        </p>
+      )}
+      {fieldError && (
+        <p id={errorId} className="mt-2 text-red-700" role="alert">
+          {fieldError}
+        </p>
+      )}
+      {preview && phase === 'idle' && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={preview}
+          alt=""
+          className="mt-3 h-20 w-20 rounded-lg border border-brand-border object-cover"
+          referrerPolicy="no-referrer"
+          onError={() => setBrokenPreview(true)}
+        />
+      )}
+      <button
+        type="button"
+        className="btn-secondary mt-3 min-h-12 w-full disabled:opacity-50 sm:w-auto"
+        style={{ fontSize: 16 }}
+        disabled={phase !== 'idle'}
+        onClick={() => fileRef.current?.click()}
+      >
+        {phase === 'upload' ? 'Uploading…' : 'Upload image'}
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept={STILL_ACCEPT}
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(event) => {
+          void upload(event.target.files)
+        }}
+      />
     </div>
   )
 }

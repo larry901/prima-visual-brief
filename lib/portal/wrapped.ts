@@ -1,4 +1,5 @@
 import { chicagoDate, formatLongDate, isCountedType, type ShootAppointment } from './cycle'
+import { INSTAGRAM_COVER_ERROR, isUnresolvedInstagramImage } from './instagram-url'
 import { parseNotionPageId } from './notion-id'
 import type { NotionEditSnapshot } from './video-progress'
 
@@ -34,7 +35,7 @@ export function publicShareVisible(args: { enabled: boolean; published: boolean;
 export interface WrappedTopListing {
   title: string
   views: string
-  /** https image, a YouTube/Vimeo link, or a same-site path. Empty means no photo. */
+  /** https image, a YouTube/Vimeo link, a same-site path, or a stored cover. Empty means no photo. */
   thumbnail: string
 }
 
@@ -51,7 +52,7 @@ export interface WrappedStats {
   neighborhoods: string[]
   topVideoTitle: string
   topVideoDetail: string
-  /** https image, or a YouTube/Vimeo link that can be turned into one. */
+  /** https image, a YouTube/Vimeo link, a same-site path, or a stored cover. */
   topVideoThumbnail: string
   topVideoOverridden: boolean
   listingsFilmed: number | null
@@ -199,6 +200,12 @@ function readTopListings(
     const title = cleanLine(record.title, 80)
     if (!title) continue
     const thumbnail = cleanLine(record.thumbnail, 500)
+    if (thumbnail && isUnresolvedInstagramImage(thumbnail)) {
+      if (strict) return { ok: false, error: INSTAGRAM_COVER_ERROR }
+      items.push({ title, views: cleanLine(record.views, 24), thumbnail: '' })
+      if (items.length >= TOP_LISTING_LIMIT) break
+      continue
+    }
     if (strict && thumbnail && !listingImageOk(thumbnail)) {
       return { ok: false, error: 'A top listing image must be an https link, or a YouTube or Vimeo link.' }
     }
@@ -251,7 +258,7 @@ export function parseWrappedStats(value: unknown): WrappedStats {
     neighborhoods: textList(record.neighborhoods, 8, 60),
     topVideoTitle: typeof record.topVideoTitle === 'string' ? record.topVideoTitle.trim().slice(0, 120) : '',
     topVideoDetail: typeof record.topVideoDetail === 'string' ? record.topVideoDetail.trim().slice(0, 180) : '',
-    topVideoThumbnail: typeof record.topVideoThumbnail === 'string' ? record.topVideoThumbnail.trim().slice(0, 500) : '',
+    topVideoThumbnail: storedThumbnail(record.topVideoThumbnail),
     topVideoOverridden: record.topVideoOverridden === true,
     listingsFilmed: countOrNull(record.listingsFilmed) ?? legacyFilmedCount(record),
     topListings: topListingsFrom(record.topListings),
@@ -499,6 +506,13 @@ function clip(value: unknown, max: number): string {
   return value.trim().slice(0, max)
 }
 
+/** Drop an Instagram page or CDN address so a stored row cannot hotlink it. */
+function storedThumbnail(value: unknown): string {
+  const text = clip(value, 500)
+  if (isUnresolvedInstagramImage(text)) return ''
+  return text
+}
+
 function parseCountField(raw: unknown, label: string): { ok: true; value: number | null } | { ok: false; error: string } {
   const text = typeof raw === 'string' ? raw.trim() : ''
   if (!text) return { ok: true, value: null }
@@ -542,6 +556,9 @@ export function parseWrappedSave(body: unknown): { ok: true; value: WrappedDraft
   const listings = readTopListings(record.topListings, true)
   if (!listings.ok) return listings
   const thumbnail = clip(record.topVideoThumbnail, 500)
+  if (thumbnail && isUnresolvedInstagramImage(thumbnail)) {
+    return { ok: false, error: INSTAGRAM_COVER_ERROR }
+  }
   if (thumbnail && !httpsUrl(thumbnail) && !(thumbnail.startsWith('/') && !thumbnail.startsWith('//'))) {
     return { ok: false, error: 'The top-video thumbnail must be an https link, or a YouTube or Vimeo link.' }
   }
@@ -932,10 +949,11 @@ function youtubeEmbed(id: string | null | undefined): VideoEmbed | null {
   }
 }
 
-/** YouTube and Vimeo links become a still. A direct https image is used as itself. */
+/** YouTube and Vimeo links become a still. A direct https image is used as itself. Instagram pages and CDN addresses are not. */
 export function thumbnailFromLink(raw: string): string | null {
   const trimmed = raw.trim()
   if (!trimmed) return null
+  if (isUnresolvedInstagramImage(trimmed)) return null
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed
   const parsed = httpsUrl(trimmed)
   if (!parsed) return null
