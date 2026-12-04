@@ -9,6 +9,7 @@ import {
   slidesFromStats,
   wrappedSharePath,
 } from '@/lib/portal/wrapped'
+import { wrappedStoryImagePath } from '@/lib/portal/wrapped-story-card'
 import { findWrappedShare } from '@/lib/portal/wrapped-share'
 
 export const dynamic = 'force-dynamic'
@@ -38,7 +39,12 @@ export default async function PublicWrappedPage({ params }: { params: { token: s
   })
   return (
     <div className="portal">
-      <WrappedStory slides={slides} layout="screen" label={`${found.client.name} ${found.wrapped.year} Prima Wrapped`} />
+      <WrappedStory
+        slides={slides}
+        layout="screen"
+        storyImageUrl={wrappedStoryImagePath(params.token)}
+        label={`${found.client.name} ${found.wrapped.year} Prima Wrapped`}
+      />
     </div>
   )
 }

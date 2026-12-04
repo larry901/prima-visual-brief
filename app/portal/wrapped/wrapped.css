@@ -426,6 +426,40 @@
 }
 .wrapped-action { background: var(--gold); color: #000000; }
 .theme-award .wrapped-action { background: #000000; color: var(--gold); }
+.wrapped-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  z-index: 8;
+  flex-shrink: 0;
+  max-width: 100%;
+  pointer-events: auto;
+}
+.wrapped-share-actions .wrapped-action {
+  min-height: 42px;
+  padding: 10px 16px;
+}
+.wrapped-action.is-quiet {
+  background: transparent;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+}
+.theme-award .wrapped-action.is-quiet {
+  background: transparent;
+  color: #000000;
+  border-color: rgba(0, 0, 0, 0.45);
+}
+.wrapped-share-note {
+  flex-basis: 100%;
+  margin: 0;
+  max-width: 28ch;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
 .wrapped-sound {
   background: transparent;
   color: #ffffff;

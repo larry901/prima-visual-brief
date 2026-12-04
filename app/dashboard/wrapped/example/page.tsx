@@ -3,6 +3,7 @@ import WrappedPrompt from '@/app/portal/wrapped/WrappedPrompt'
 import WrappedStory from '@/app/portal/wrapped/WrappedStory'
 import { isAuthenticated } from '@/lib/auth'
 import { slidesFromStats, WRAPPED_YEAR } from '@/lib/portal/wrapped'
+import { exampleStoryImagePath } from '@/lib/portal/wrapped-story-card'
 import { WRAPPED_EXAMPLE, exampleWrappedRecord } from '@/lib/portal/wrapped-example'
 
 export const dynamic = 'force-dynamic'
@@ -66,6 +67,7 @@ export default async function WrappedExamplePage({
         autoAdvance={searchParams.still !== '1'}
         initialSlide={Number.isFinite(slide) ? slide : 0}
         exitHref="/dashboard/clients"
+        storyImageUrl={exampleStoryImagePath()}
         label="Maya Reyes 2026 Prima Wrapped example"
       />
     </div>
