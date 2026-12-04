@@ -14,6 +14,7 @@ import {
   WRAPPED_YEAR,
   wrappedSharePath,
 } from '@/lib/portal/wrapped'
+import { staffClientStoryImagePath } from '@/lib/portal/wrapped-story-card'
 import { loadWrappedNotionPrefill } from '@/lib/portal/wrapped-notion'
 import { readWrappedShareToken } from '@/lib/portal/wrapped-share'
 import WrappedEditor from '../../WrappedEditor'
@@ -77,6 +78,7 @@ export default async function ClientWrappedEditorPage({
           autoAdvance={searchParams.still !== '1'}
           initialSlide={Number.isFinite(slide) ? slide : 0}
           exitHref={`/dashboard/clients/${client.id}/wrapped`}
+          storyImageUrl={staffClientStoryImagePath(client.id)}
           label={`${client.name} Wrapped preview`}
         />
       </div>

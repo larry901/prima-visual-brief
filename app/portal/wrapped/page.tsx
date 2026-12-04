@@ -10,6 +10,7 @@ import {
   WRAPPED_YEAR,
   wrappedSharePath,
 } from '@/lib/portal/wrapped'
+import { portalWrappedStoryImagePath } from '@/lib/portal/wrapped-story-card'
 import { readWrappedShareToken } from '@/lib/portal/wrapped-share'
 import PortalLogin from '../PortalLogin'
 import WrappedStory from './WrappedStory'
@@ -53,6 +54,7 @@ export default async function ClientWrappedPage() {
       slides={slides}
       layout="screen"
       exitHref="/portal"
+      storyImageUrl={portalWrappedStoryImagePath()}
       label={`${client.name} ${record.year} Prima Wrapped`}
     />
   )

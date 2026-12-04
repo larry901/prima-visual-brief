@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { videoEmbed, type WrappedSlide } from '@/lib/portal/wrapped'
+import { isIosSafari, storySharePlan, STORY_IMAGE_FILENAME } from '@/lib/portal/wrapped-story-card'
 import { wrappedDisplay, wrappedSans, wrappedScript } from './fonts'
 import './wrapped.css'
 
@@ -24,6 +25,7 @@ export default function WrappedStory({
   exitHref = null,
   label = 'Prima Wrapped',
   example = false,
+  storyImageUrl = null,
 }: {
   slides: WrappedSlide[]
   layout?: 'screen' | 'frame'
@@ -33,6 +35,8 @@ export default function WrappedStory({
   label?: string
   /** Staff example only. Real client stories leave this off. */
   example?: boolean
+  /** PNG of the share card. Null on surfaces that cannot serve one. */
+  storyImageUrl?: string | null
 }) {
   const count = slides.length
   const [index, setIndex] = useState(() => clampIndex(initialSlide, count))
@@ -189,7 +193,14 @@ export default function WrappedStory({
           <span className="orb orb-b" />
           <span className="streak" />
         </div>
-        <SlideView slide={slide} example={example} mediaRef={mediaRef} holdRef={pausedRef} onVideoEnded={finishVideo} />
+        <SlideView
+          slide={slide}
+          example={example}
+          storyImageUrl={storyImageUrl}
+          mediaRef={mediaRef}
+          holdRef={pausedRef}
+          onVideoEnded={finishVideo}
+        />
       </div>
       <button
         type="button"
@@ -252,12 +263,14 @@ function slideText(slide: WrappedSlide): string {
 function SlideView({
   slide,
   example,
+  storyImageUrl,
   mediaRef,
   holdRef,
   onVideoEnded,
 }: {
   slide: WrappedSlide
   example: boolean
+  storyImageUrl: string | null
   mediaRef: MutableRefObject<HTMLVideoElement | null>
   holdRef: MutableRefObject<boolean>
   onVideoEnded: () => void
@@ -314,7 +327,7 @@ function SlideView({
     )
   }
   if (slide.kind === 'pack') return <PackSlide slide={slide} example={example} />
-  if (slide.kind === 'share') return <ShareCard slide={slide} example={example} />
+  if (slide.kind === 'share') return <ShareCard slide={slide} example={example} storyImageUrl={storyImageUrl} />
   const size = slide.value.length > 28 ? 'is-long' : slide.value.length > 8 || /\s/.test(slide.value) ? 'is-title' : ''
   const numeric = /^\d+$/.test(slide.value)
   return (
@@ -600,7 +613,15 @@ function VideoMessage({
   )
 }
 
-function ShareCard({ slide, example }: { slide: Extract<WrappedSlide, { kind: 'share' }>; example: boolean }) {
+function ShareCard({
+  slide,
+  example,
+  storyImageUrl,
+}: {
+  slide: Extract<WrappedSlide, { kind: 'share' }>
+  example: boolean
+  storyImageUrl: string | null
+}) {
   return (
     <div className="wrapped-copy wrapped-copy-share">
       <p className="wrapped-kicker wrapped-rise">
@@ -615,7 +636,11 @@ function ShareCard({ slide, example }: { slide: Extract<WrappedSlide, { kind: 's
       {slide.award && <p className="wrapped-award wrapped-rise">{slide.award}</p>}
       {slide.stats.length > 0 && <StatsRow stats={slide.stats} className="wrapped-share-stats wrapped-rise" />}
       {slide.neighborhoods.length > 0 && <p className="wrapped-share-places wrapped-rise">{slide.neighborhoods.join('  ·  ')}</p>}
-      {slide.shareUrl ? <ShareButton url={slide.shareUrl} /> : <p className="wrapped-body">Your share link is not ready yet.</p>}
+      {storyImageUrl || slide.shareUrl ? (
+        <ShareActions imageUrl={storyImageUrl} linkUrl={slide.shareUrl} year={slide.year} />
+      ) : (
+        <p className="wrapped-body">Your share link is not ready yet.</p>
+      )}
       <StoryFooter company={slide.company} clientName={slide.clientName} example={example} />
     </div>
   )
@@ -631,28 +656,137 @@ function StoryFooter({ company, clientName, example }: { company: string; client
   )
 }
 
-function ShareButton({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false)
-  const share = async () => {
-    const payload = { title: 'My 2026 Prima Wrapped', text: 'My year with Prima Visual', url }
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+function ShareActions({ imageUrl, linkUrl, year }: { imageUrl: string | null; linkUrl: string | null; year: number }) {
+  const fileRef = useRef<File | null>(null)
+  const [shareLabel, setShareLabel] = useState('Share')
+  const [linkLabel, setLinkLabel] = useState('Copy link')
+  const [note, setNote] = useState('')
+
+  useEffect(() => {
+    fileRef.current = null
+    if (!imageUrl) return
+    const controller = new AbortController()
+    let cancelled = false
+    const url = imageUrl
+    // The blob is ready before the tap. iOS Safari ignores navigator.share if it waits on a fetch.
+    ;(async () => {
       try {
-        await navigator.share(payload)
-        return
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') return
+        const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+        if (!response.ok) return
+        const blob = await response.blob()
+        const type = (blob.type || 'image/png').split(';')[0]?.trim().toLowerCase() || 'image/png'
+        if (!type.startsWith('image/')) return
+        if (cancelled) return
+        fileRef.current = new File([blob], STORY_IMAGE_FILENAME, { type })
+      } catch {
+        /* the tap falls back to a download or a new tab */
+      }
+    })()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [imageUrl])
+
+  const onShare = () => {
+    const file = fileRef.current
+    let canShareFiles = false
+    if (file && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+      try {
+        canShareFiles = navigator.canShare({ files: [file] })
+      } catch {
+        canShareFiles = false
       }
     }
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopied(true)
-    } catch {
-      setCopied(false)
+    const iosSafari = isIosSafari(navigator.userAgent || '', navigator.platform || '', navigator.maxTouchPoints || 0)
+    const plan = storySharePlan({ canShareFiles, iosSafari })
+    if (plan === 'files' && file) {
+      void navigator.share({ files: [file], title: `My ${year} Prima Wrapped` }).then(
+        () => {
+          setNote('')
+          setShareLabel('Share')
+        },
+        (error: unknown) => {
+          if (error instanceof DOMException && error.name === 'AbortError') return
+          const saved = deliverStoryImage(file, imageUrl, iosSafari)
+          setShareLabel(saved === 'tab' ? 'Opened' : 'Saved')
+          setNote(saved === 'tab' ? 'Press and hold the image to save it.' : '')
+        },
+      )
+      return
     }
+    const saved = deliverStoryImage(file, imageUrl, plan === 'tab')
+    setShareLabel(saved === 'tab' ? 'Opened' : saved === 'download' ? 'Saved' : 'Try again')
+    setNote(saved === 'tab' ? 'Press and hold the image to save it.' : '')
   }
+
+  const onCopy = () => {
+    if (!linkUrl) return
+    void navigator.clipboard.writeText(linkUrl).then(
+      () => {
+        setLinkLabel('Link copied')
+        window.setTimeout(() => setLinkLabel('Copy link'), 2000)
+      },
+      () => setLinkLabel('Copy link'),
+    )
+  }
+
   return (
-    <button type="button" className="wrapped-action" onClick={() => { void share() }}>
-      {copied ? 'Link copied' : 'Share'}
-    </button>
+    <div className="wrapped-share-actions">
+      {imageUrl && (
+        <button
+          type="button"
+          className="wrapped-action"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation()
+            onShare()
+          }}
+        >
+          {shareLabel}
+        </button>
+      )}
+      {linkUrl && (
+        <button
+          type="button"
+          className="wrapped-action is-quiet"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation()
+            onCopy()
+          }}
+        >
+          {linkLabel}
+        </button>
+      )}
+      {note ? <p className="wrapped-share-note">{note}</p> : null}
+    </div>
   )
+}
+
+/** Download, or open the PNG on iOS Safari so it can be saved with a long-press. */
+function deliverStoryImage(file: File | null, imageUrl: string | null, asTab: boolean): 'tab' | 'download' | 'none' {
+  if (asTab) {
+    if (!imageUrl) return 'none'
+    const opened = window.open(imageUrl, '_blank')
+    if (!opened) {
+      const anchor = document.createElement('a')
+      anchor.href = imageUrl
+      anchor.target = '_blank'
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+    }
+    return 'tab'
+  }
+  const href = file ? URL.createObjectURL(file) : imageUrl
+  if (!href) return 'none'
+  const anchor = document.createElement('a')
+  anchor.href = href
+  anchor.download = STORY_IMAGE_FILENAME
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  if (file) window.setTimeout(() => URL.revokeObjectURL(href), 2500)
+  return 'download'
 }
