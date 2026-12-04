@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { videoEmbed, type WrappedSlide } from '@/lib/portal/wrapped'
 import { wrappedDisplay, wrappedSans, wrappedScript } from './fonts'
 import './wrapped.css'
@@ -41,7 +41,9 @@ export default function WrappedStory({
   const downAtRef = useRef(0)
   const barRef = useRef<HTMLSpanElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
+  const mediaRef = useRef<HTMLVideoElement | null>(null)
   const slide = slides[index] ?? slides[0]
+  const activeVideoUrl = slide?.kind === 'video' ? slide.videoUrl : ''
 
   const go = useCallback(
     (nextIndex: number) => {
@@ -54,10 +56,35 @@ export default function WrappedStory({
     if (index > count - 1) setIndex(Math.max(0, count - 1))
   }, [count, index])
 
+  const finishVideo = useCallback(() => {
+    const bar = barRef.current
+    if (bar) bar.style.width = '100%'
+    if (!autoAdvance) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (document.visibilityState === 'hidden') return
+    setIndex((current) => (current < count - 1 ? current + 1 : current))
+  }, [autoAdvance, count])
+
   useEffect(() => {
     const bar = barRef.current
     if (!bar) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const fileVideo = activeVideoUrl !== '' && videoEmbed(activeVideoUrl)?.kind === 'file'
+    if (fileVideo) {
+      bar.style.width = '0%'
+      let frame = 0
+      const tick = () => {
+        const video = mediaRef.current
+        const duration = video?.duration ?? 0
+        if (video && Number.isFinite(duration) && duration > 0) {
+          const ratio = video.ended ? 1 : Math.min(1, Math.max(0, video.currentTime / duration))
+          bar.style.width = `${ratio * 100}%`
+        }
+        frame = window.requestAnimationFrame(tick)
+      }
+      frame = window.requestAnimationFrame(tick)
+      return () => window.cancelAnimationFrame(frame)
+    }
     if (!autoAdvance || reduced || slide?.kind === 'video') {
       bar.style.width = slide?.kind === 'video' ? '0%' : '45%'
       return
@@ -83,7 +110,7 @@ export default function WrappedStory({
     }
     frame = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(frame)
-  }, [autoAdvance, count, index, slide?.kind])
+  }, [activeVideoUrl, autoAdvance, count, index, slide?.kind])
 
   useEffect(() => {
     if (layout !== 'screen') return
@@ -92,12 +119,20 @@ export default function WrappedStory({
 
   if (!slide) return null
 
+  const releaseHold = () => {
+    pausedRef.current = false
+    const video = mediaRef.current
+    if (video && video.paused && !video.ended && document.visibilityState === 'visible') {
+      void video.play().catch(() => {})
+    }
+  }
   const pointerDown = () => {
     pausedRef.current = true
     downAtRef.current = Date.now()
+    mediaRef.current?.pause()
   }
   const pointerUp = () => {
-    pausedRef.current = false
+    releaseHold()
     if (Date.now() - downAtRef.current > 280) ignoreClickRef.current = true
   }
   const tap = (direction: -1 | 1) => {
@@ -154,7 +189,7 @@ export default function WrappedStory({
           <span className="orb orb-b" />
           <span className="streak" />
         </div>
-        <SlideView slide={slide} example={example} />
+        <SlideView slide={slide} example={example} mediaRef={mediaRef} holdRef={pausedRef} onVideoEnded={finishVideo} />
       </div>
       <button
         type="button"
@@ -162,9 +197,7 @@ export default function WrappedStory({
         aria-label="Previous slide"
         onPointerDown={pointerDown}
         onPointerUp={pointerUp}
-        onPointerCancel={() => {
-          pausedRef.current = false
-        }}
+        onPointerCancel={releaseHold}
         onClick={() => tap(-1)}
       />
       <button
@@ -173,9 +206,7 @@ export default function WrappedStory({
         aria-label="Next slide"
         onPointerDown={pointerDown}
         onPointerUp={pointerUp}
-        onPointerCancel={() => {
-          pausedRef.current = false
-        }}
+        onPointerCancel={releaseHold}
         onClick={() => tap(1)}
       />
       {exitHref && (
@@ -218,7 +249,19 @@ function slideText(slide: WrappedSlide): string {
   return `${slide.clientName}. ${slide.stats.map((stat) => `${stat.value} ${stat.label}`).join('. ')}`
 }
 
-function SlideView({ slide, example }: { slide: WrappedSlide; example: boolean }) {
+function SlideView({
+  slide,
+  example,
+  mediaRef,
+  holdRef,
+  onVideoEnded,
+}: {
+  slide: WrappedSlide
+  example: boolean
+  mediaRef: MutableRefObject<HTMLVideoElement | null>
+  holdRef: MutableRefObject<boolean>
+  onVideoEnded: () => void
+}) {
   if (slide.kind === 'intro') {
     return (
       <div className="wrapped-copy wrapped-copy-intro">
@@ -249,11 +292,14 @@ function SlideView({ slide, example }: { slide: WrappedSlide; example: boolean }
   }
   if (slide.kind === 'video') {
     return (
-      <div className="wrapped-copy wrapped-copy-video">
-        <p className="wrapped-kicker wrapped-rise">{slide.kicker}</p>
-        <h2 className="wrapped-gradient wrapped-rise">{slide.title}</h2>
-        <VideoMessage url={slide.videoUrl} />
-      </div>
+      <VideoMessage
+        url={slide.videoUrl}
+        kicker={slide.kicker}
+        title={slide.title}
+        mediaRef={mediaRef}
+        holdRef={holdRef}
+        onEnded={onVideoEnded}
+      />
     )
   }
   if (slide.kind === 'result') {
@@ -424,12 +470,68 @@ function Still({ src, className, caption }: { src: string; className: string; ca
   return <div className={className}>{image}</div>
 }
 
-/** Direct https files, including iPhone .mov, use this inline player. H.264 plays in Safari and Chrome; HEVC often does not. */
-function VideoMessage({ url }: { url: string }) {
+/** Direct https files, including iPhone .mov, play edge to edge. H.264 plays in Safari and Chrome; HEVC often does not. */
+function VideoMessage({
+  url,
+  kicker,
+  title,
+  mediaRef,
+  holdRef,
+  onEnded,
+}: {
+  url: string
+  kicker: string
+  title: string
+  mediaRef: MutableRefObject<HTMLVideoElement | null>
+  holdRef: MutableRefObject<boolean>
+  onEnded: () => void
+}) {
   const embed = videoEmbed(url)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const soundRef = useRef(false)
   const [sound, setSound] = useState(false)
   const [failed, setFailed] = useState(false)
+  soundRef.current = sound
+  const direct = embed?.kind === 'file'
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || !direct) return
+    mediaRef.current = video
+    let stopped = false
+    let primed = false
+    const start = () => {
+      if (stopped || holdRef.current) return
+      if (!primed && !soundRef.current) {
+        video.muted = true
+        try {
+          video.currentTime = 0
+          primed = true
+        } catch {
+          /* metadata may not be seekable on the first tick */
+        }
+      }
+      if (document.visibilityState === 'visible' && video.paused && !video.ended) void video.play().catch(() => {})
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        video.pause()
+        return
+      }
+      if (!holdRef.current && !video.ended) void video.play().catch(() => {})
+    }
+    start()
+    video.addEventListener('loadedmetadata', start)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stopped = true
+      video.removeEventListener('loadedmetadata', start)
+      document.removeEventListener('visibilitychange', onVisibility)
+      video.pause()
+      if (mediaRef.current === video) mediaRef.current = null
+    }
+  }, [direct, holdRef, mediaRef, url])
+
   if (!embed || failed) {
     return <p className="wrapped-body">Larry&apos;s message isn&apos;t available on this slide.</p>
   }
@@ -438,14 +540,40 @@ function VideoMessage({ url }: { url: string }) {
     if (video) {
       video.muted = false
       video.volume = 1
+      try {
+        video.currentTime = 0
+      } catch {
+        /* play from the start once the file can seek */
+      }
       void video.play().catch(() => setFailed(true))
     }
     setSound(true)
   }
+  const caption = (
+    <div className="wrapped-video-caption">
+      <p className="wrapped-kicker">{kicker}</p>
+      <h2 className="wrapped-video-title">{title}</h2>
+    </div>
+  )
   return (
-    <div className="wrapped-video">
-      {embed.kind === 'file' ? (
-        <video ref={videoRef} src={embed.src} muted autoPlay playsInline loop onError={() => setFailed(true)} />
+    <div className={direct ? 'wrapped-video is-file' : 'wrapped-video is-embed'}>
+      {!direct && caption}
+      {direct ? (
+        <video
+          ref={videoRef}
+          className="absolute inset-0 h-full w-full object-cover"
+          src={embed.src}
+          muted={!sound}
+          autoPlay
+          playsInline
+          preload="auto"
+          aria-label={title}
+          onEnded={onEnded}
+          onError={() => {
+            if (mediaRef.current === videoRef.current) mediaRef.current = null
+            setFailed(true)
+          }}
+        />
       ) : (
         <iframe
           key={sound ? 'sound' : 'muted'}
@@ -455,7 +583,17 @@ function VideoMessage({ url }: { url: string }) {
           onError={() => setFailed(true)}
         />
       )}
-      <button type="button" className="wrapped-sound" onClick={unmute}>
+      {direct && <div className="wrapped-video-shade" aria-hidden="true" />}
+      {direct && caption}
+      <button
+        type="button"
+        className="wrapped-sound"
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation()
+          unmute()
+        }}
+      >
         {sound ? 'Sound on' : 'Tap for sound'}
       </button>
     </div>

@@ -201,7 +201,6 @@
   gap: 2px;
   padding: 56px 14px 16px;
 }
-.wrapped-copy-video { gap: 14px; }
 
 .wrapped-display,
 .wrapped-frame h1,
@@ -434,14 +433,97 @@
 }
 .wrapped-body { margin: 0; color: #ffffff; font-size: 1rem; }
 
-.wrapped-video { width: min(100%, 340px); display: grid; gap: 10px; justify-items: center; }
-.wrapped-video video,
-.wrapped-video iframe {
+.wrapped-bg,
+.wrapped-video.is-file,
+.wrapped-video.is-embed,
+.wrapped-video-shade,
+.wrapped-video-caption {
+  pointer-events: none;
+}
+.wrapped-video.is-file,
+.wrapped-video.is-embed {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+}
+.wrapped-video.is-file video {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   width: 100%;
-  aspect-ratio: 16 / 9;
+  height: 100%;
+  aspect-ratio: auto;
+  object-fit: cover;
+  object-position: center center;
+  border: 0;
+  border-radius: 0;
   background: #000000;
+  pointer-events: none;
+}
+.wrapped-video-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.16) 14%, transparent 30%),
+    linear-gradient(to top, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.28) 20%, transparent 48%);
+}
+.wrapped-video-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.wrapped-video.is-file .wrapped-video-caption {
+  position: absolute;
+  z-index: 3;
+  left: 20px;
+  right: 20px;
+  bottom: 86px;
+}
+.wrapped-frame .wrapped-video-title {
+  margin: 0;
+  max-width: 18ch;
+  color: #ffffff;
+  background: none;
+  -webkit-text-fill-color: #ffffff;
+  font-size: clamp(1.2rem, 5.6cqi, 1.65rem);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.55);
+}
+.wrapped-video-caption .wrapped-kicker {
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+.wrapped-video.is-file .wrapped-sound {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(8px);
+}
+.wrapped-video.is-embed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 72px 16px 22px;
+  container-type: size;
+}
+.wrapped-video.is-embed iframe {
+  width: min(100%, calc((100cqh - 132px) * 16 / 9));
+  max-width: 100%;
+  height: auto;
+  max-height: calc(100cqh - 132px);
+  aspect-ratio: 16 / 9;
   border: 0;
   border-radius: 16px;
+  background: #000000;
 }
 
 .share-hero,
