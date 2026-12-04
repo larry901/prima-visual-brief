@@ -177,12 +177,12 @@ On **Clients → 2026 Wrapped** for one client:
 - **Top 5 listings** is an optional list of up to five cards (title, a views line such as `48.2K`, and an optional image). It is stored in the same stats JSON. Older rows have no list, and a blank list hides that slide. Images use the same https, YouTube, and Vimeo rules as the top-video thumbnail. The cards show rank, title, photo, and views only.
 - **Listings filmed** is an optional whole number. The Result slide reads “14 Filmed”. Blank hides that slide.
 - Optional fields: custom headline, award, neighborhoods (one per line), and an https link to Larry’s video message (a file, YouTube, or Vimeo). Empty stats hide their slides. A missing video message skips that slide.
-- The last slide is a share card: name, award, shoots, videos, listings filmed, a few neighborhoods, and the top-video still, with **Share** as the action. It does not include the scheduling link. The public share page ends on the same card.
+- The last slide is a share card: name, award, shoots, videos, listings filmed, a few neighborhoods, and the top-video still, with **Share** as the action. It does not include the scheduling link. The public share page ends on the same card. **Share card shows** defaults to the person’s name. Choose **Business name** to put the company on that slide and on the story image, and to leave the person’s name off both, including the footer line. A blank company falls back to the person. Other slides stay on the person, including the video note that starts with “For” and their first name. The choice is stored as `shareCardName` in the stats JSON: `person` (the default, including older rows that omit it) or `business`. No migration.
 - **Create share link** makes an unguessable public URL. It shows the slides only, not the portal, the private scheduling link, or Frame.io. It works after the client is published and the feature flag is on. **Revoke** kills that URL. The database stores a hash and a ciphertext, not the raw token.
 
 The first portal, roster, or ingest request after deploy creates `client_wrapped` with `CREATE TABLE IF NOT EXISTS`. That is the migration. It does not write a row for anyone. Do not run a seed against production, and do not set `PRIMA_WRAPPED_ENABLED` in production until the recaps are filled in.
 
-An example story for a fictional realtor, Maya Reyes of Reyes Home Group, is at `/dashboard/wrapped/example` while you are signed in to the dashboard.
+An example story for a fictional realtor, Maya Reyes of Reyes Home Group, is at `/dashboard/wrapped/example` while you are signed in to the dashboard. Add `?card=business` to preview that story with the company on the share card.
 
 ### Cycle rules
 

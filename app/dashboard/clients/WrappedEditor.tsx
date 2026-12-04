@@ -373,6 +373,23 @@ export default function WrappedEditor({
           <Field label="Award" hint="Optional superlative. The slide is hidden when this is empty.">
             <input className="input" value={fields.awardText} maxLength={180} onChange={(event) => update({ awardText: event.target.value })} />
           </Field>
+          <Field
+            label="Share card shows"
+            hint={
+              company.trim()
+                ? `The last slide and the story image. Business name uses “${company.trim()}”. A blank company keeps the person’s name. Other slides stay the same.`
+                : 'The last slide and the story image. Business name uses the company on the client. This client has no company, so the person’s name is used either way.'
+            }
+          >
+            <select
+              className="input"
+              value={fields.shareCardName}
+              onChange={(event) => update({ shareCardName: event.target.value === 'business' ? 'business' : 'person' })}
+            >
+              <option value="person">Person name</option>
+              <option value="business">Business name</option>
+            </select>
+          </Field>
           <VideoMessageField
             clientId={clientId}
             value={fields.videoMessageUrl}

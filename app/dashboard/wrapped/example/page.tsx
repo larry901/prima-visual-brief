@@ -17,10 +17,11 @@ export const metadata = {
 export default async function WrappedExamplePage({
   searchParams,
 }: {
-  searchParams: { view?: string; slide?: string; still?: string }
+  searchParams: { view?: string; slide?: string; still?: string; card?: string }
 }) {
   if (!(await isAuthenticated())) redirect('/dashboard')
   const record = exampleWrappedRecord()
+  if (searchParams.card === 'business') record.stats.shareCardName = 'business'
   const slides = slidesFromStats({
     year: record.year,
     clientName: WRAPPED_EXAMPLE.name,
@@ -67,7 +68,9 @@ export default async function WrappedExamplePage({
         autoAdvance={searchParams.still !== '1'}
         initialSlide={Number.isFinite(slide) ? slide : 0}
         exitHref="/dashboard/clients"
-        storyImageUrl={exampleStoryImagePath()}
+        storyImageUrl={
+          searchParams.card === 'business' ? `${exampleStoryImagePath()}?card=business` : exampleStoryImagePath()
+        }
         label="Maya Reyes 2026 Prima Wrapped example"
       />
     </div>

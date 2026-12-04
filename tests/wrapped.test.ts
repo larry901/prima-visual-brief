@@ -611,6 +611,162 @@ describe('Wrapped shoots breakdown', () => {
   })
 })
 
+describe('Wrapped share card name', () => {
+  function saveBody(extra: Record<string, unknown> = {}) {
+    return {
+      published: false,
+      headline: '',
+      awardText: '',
+      videoMessageUrl: '',
+      shoots: '14',
+      videosDelivered: '',
+      reels: '',
+      walkthroughs: '',
+      neighborhoods: '',
+      topVideoTitle: '',
+      topVideoDetail: '',
+      topVideoThumbnail: '',
+      listingsFilmed: '',
+      locks: { shoots: true, videosDelivered: false, reels: false, walkthroughs: false, topVideo: false },
+      ...extra,
+    }
+  }
+
+  function shareOf(slides: ReturnType<typeof slidesFromStats>) {
+    const share = slides.find((slide) => slide.id === 'share')
+    assert.equal(share?.kind, 'share')
+    if (share?.kind !== 'share') throw new Error('missing share slide')
+    return share
+  }
+
+  it('defaults a missing choice to the person and stores business only for that exact value', () => {
+    assert.equal(emptyWrappedStats().shareCardName, 'person')
+    assert.equal(parseWrappedStats({ shoots: 14 }).shareCardName, 'person')
+    assert.equal(parseWrappedStats('{"shoots":14}').shareCardName, 'person')
+    assert.equal(parseWrappedStats({ shareCardName: 'business' }).shareCardName, 'business')
+    assert.equal(parseWrappedStats({ shareCardName: '  business  ' }).shareCardName, 'business')
+    assert.equal(parseWrappedStats({ shareCardName: 'Business' }).shareCardName, 'person')
+    assert.equal(parseWrappedStats({ shareCardName: true }).shareCardName, 'person')
+    const roundTrip = parseWrappedStats(serializeWrappedStats({ ...emptyWrappedStats(), shareCardName: 'business' }))
+    assert.equal(roundTrip.shareCardName, 'business')
+
+    const saved = parseWrappedSave(saveBody({ shareCardName: 'business' }))
+    assert.equal(saved.ok, true)
+    if (saved.ok) assert.equal(saved.value.stats.shareCardName, 'business')
+    const omitted = parseWrappedSave(saveBody())
+    assert.equal(omitted.ok, true)
+    if (omitted.ok) assert.equal(omitted.value.stats.shareCardName, 'person')
+    const junk = parseWrappedSave(saveBody({ shareCardName: 'company' }))
+    assert.equal(junk.ok, true)
+    if (junk.ok) assert.equal(junk.value.stats.shareCardName, 'person')
+  })
+
+  it('keeps the person on the share slide unless business name is chosen', () => {
+    const person = slidesFromStats({
+      year: WRAPPED_YEAR,
+      clientName: WRAPPED_EXAMPLE.name,
+      company: WRAPPED_EXAMPLE.company,
+      headline: '',
+      awardText: 'The early-morning specialist',
+      videoMessageUrl: null,
+      stats: emptyWrappedStats(),
+      shareUrl: null,
+    })
+    const share = shareOf(person)
+    assert.equal(share.clientName, 'Maya Reyes')
+    assert.equal(share.company, 'Reyes Home Group')
+    const credit = [share.company, share.clientName, '@prima.visual'].filter(Boolean).join('   ·   ')
+    assert.equal(credit, 'Reyes Home Group   ·   Maya Reyes   ·   @prima.visual')
+  })
+
+  it('puts the company on the share slide and leaves the person on the other slides', () => {
+    const stats = { ...exampleWrappedRecord().stats, shareCardName: 'business' as const }
+    const slides = slidesFromStats({
+      year: WRAPPED_YEAR,
+      clientName: WRAPPED_EXAMPLE.name,
+      company: WRAPPED_EXAMPLE.company,
+      headline: exampleWrappedRecord().headline,
+      awardText: exampleWrappedRecord().awardText,
+      videoMessageUrl: 'https://example.com/larry.mp4',
+      stats,
+      shareUrl: 'https://example.com/wrapped/reyes-home-group',
+    })
+    const share = shareOf(slides)
+    assert.equal(share.clientName, 'Reyes Home Group')
+    assert.equal(share.company, '')
+    assert.equal(share.award, 'The early-morning specialist')
+    const credit = [share.company, share.clientName, '@prima.visual'].filter(Boolean).join('   ·   ')
+    assert.equal(credit, 'Reyes Home Group   ·   @prima.visual')
+    assert.equal(JSON.stringify(share).includes('Maya'), false)
+    const intro = slides.find((slide) => slide.id === 'intro')
+    assert.equal(intro?.kind, 'intro')
+    if (intro?.kind === 'intro') {
+      assert.equal(intro.clientName, 'Maya Reyes')
+      assert.equal(intro.company, 'Reyes Home Group')
+    }
+    const message = slides.find((slide) => slide.id === 'message')
+    assert.equal(message?.kind, 'video')
+    if (message?.kind === 'video') assert.equal(message.title, 'For Maya')
+    const pack = slides.find((slide) => slide.id === 'top-listings')
+    assert.equal(pack?.kind, 'pack')
+    if (pack?.kind === 'pack') {
+      assert.equal(pack.clientName, 'Maya Reyes')
+      assert.equal(pack.company, 'Reyes Home Group')
+    }
+  })
+
+  it('falls back to the person when business name is set and the company is blank', () => {
+    for (const company of ['', '   ']) {
+      const slides = slidesFromStats({
+        year: WRAPPED_YEAR,
+        clientName: '  Maya Reyes  ',
+        company,
+        headline: '',
+        awardText: '',
+        videoMessageUrl: null,
+        stats: { ...emptyWrappedStats(), shareCardName: 'business' },
+        shareUrl: null,
+      })
+      const share = shareOf(slides)
+      assert.equal(share.clientName, 'Maya Reyes')
+      assert.equal(share.company, '')
+      const intro = slides.find((slide) => slide.id === 'intro')
+      if (intro?.kind === 'intro') assert.equal(intro.clientName, 'Maya Reyes')
+    }
+  })
+
+  it('previews the editor choice on the share slide and keeps it with the saved row', () => {
+    const saved = exampleWrappedRecord()
+    saved.stats.shareCardName = 'business'
+    const fields = fieldsFromRecord(saved, {
+      shoots: 14,
+      videosDelivered: 22,
+      reels: 9,
+      walkthroughs: 11,
+      typeFieldFound: true,
+    })
+    assert.equal(fields.shareCardName, 'business')
+    const preview = slidesFromFields({
+      year: WRAPPED_YEAR,
+      clientName: WRAPPED_EXAMPLE.name,
+      company: WRAPPED_EXAMPLE.company,
+      fields,
+      shareUrl: null,
+    })
+    const share = shareOf(preview)
+    assert.equal(share.clientName, 'Reyes Home Group')
+    assert.equal(JSON.stringify(share).includes('Maya'), false)
+    const cleared = fieldsFromRecord(null, {
+      shoots: 14,
+      videosDelivered: null,
+      reels: null,
+      walkthroughs: null,
+      typeFieldFound: false,
+    })
+    assert.equal(cleared.shareCardName, 'person')
+  })
+})
+
 describe('Wrapped editor locks', () => {
   it('keeps a manual number when the suggestion changes', () => {
     const saved = exampleWrappedRecord()

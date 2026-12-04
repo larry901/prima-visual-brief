@@ -36,6 +36,7 @@ export function exampleWrappedRecord(): WrappedRecord {
       topVideoThumbnail: '/wrapped/example-hero.jpg',
       topVideoOverridden: true,
       listingsFilmed: 14,
+      shareCardName: 'person',
       // Generic stock photos of houses. Not a client's listings.
       topListings: [
         { title: 'Heights Bungalow', views: '48.2K', thumbnail: '/wrapped/example-heights.jpg' },
