@@ -45,6 +45,12 @@ export function publicShareVisible(args: { enabled: boolean; published: boolean;
   return clientMayOpenWrapped(args)
 }
 
+/**
+ * Whose name the share card and the story image use.
+ * Missing and unknown values stay on the person, so older rows do not change.
+ */
+export type WrappedShareCardName = 'person' | 'business'
+
 /** One card in the optional Top 5 pack. Views is display text, such as "48.2K". */
 export interface WrappedTopListing {
   title: string
@@ -72,6 +78,8 @@ export interface WrappedStats {
   listingsFilmed: number | null
   /** Missing on older rows. Empty hides the Top 5 slide. */
   topListings: WrappedTopListing[]
+  /** Missing on older rows. Those stay on the person’s name. */
+  shareCardName: WrappedShareCardName
 }
 
 export interface WrappedRecord {
@@ -119,6 +127,7 @@ export interface WrappedEditorFields {
   topVideoThumbnail: string
   listingsFilmed: string
   topListings: WrappedTopListing[]
+  shareCardName: WrappedShareCardName
   locks: WrappedLocks
 }
 
@@ -148,6 +157,7 @@ export function emptyWrappedStats(): WrappedStats {
     topVideoOverridden: false,
     listingsFilmed: null,
     topListings: [],
+    shareCardName: 'person',
   }
 }
 
@@ -276,6 +286,7 @@ export function parseWrappedStats(value: unknown): WrappedStats {
     topVideoOverridden: record.topVideoOverridden === true,
     listingsFilmed: countOrNull(record.listingsFilmed) ?? legacyFilmedCount(record),
     topListings: topListingsFrom(record.topListings),
+    shareCardName: shareCardName(record.shareCardName),
   }
 }
 
@@ -500,6 +511,7 @@ export function fieldsFromRecord(record: WrappedRecord | null, suggestion: Wrapp
     topVideoThumbnail: stats.topVideoThumbnail,
     listingsFilmed: countText(stats.listingsFilmed),
     topListings: listingDrafts(stats.topListings),
+    shareCardName: stats.shareCardName,
     locks,
   }
 }
@@ -605,9 +617,15 @@ export function parseWrappedSave(body: unknown): { ok: true; value: WrappedDraft
         topVideoOverridden: locks.topVideo,
         listingsFilmed: filmed.value,
         topListings: listings.value,
+        shareCardName: shareCardName(record.shareCardName),
       },
     },
   }
+}
+
+/** Exact `business` opts in. Anything else, including a missing field, stays on the person. */
+function shareCardName(value: unknown): WrappedShareCardName {
+  return typeof value === 'string' && value.trim() === 'business' ? 'business' : 'person'
 }
 
 function httpsUrl(value: string): string | null {
@@ -676,6 +694,8 @@ export interface WrappedSlideInput {
   topVideoThumbnail: string
   listingsFilmed: number | null
   topListings?: WrappedTopListing[]
+  /** Missing means the person. Only the share slide reads this. */
+  shareCardName?: WrappedShareCardName
   shareUrl: string | null
 }
 
@@ -811,12 +831,13 @@ export function buildWrappedSlides(input: WrappedSlideInput): WrappedSlide[] {
   if (shoots != null) shareStats.push({ value: String(shoots), label: unit(shoots, 'shoot', 'shoots') })
   if (videos != null) shareStats.push({ value: String(videos), label: unit(videos, 'video', 'videos') })
   if (filmed != null) shareStats.push({ value: String(filmed), label: 'filmed' })
+  const shareNames = shareCardIdentity(input.clientName, input.company, input.shareCardName)
   slides.push({
     id: 'share',
     kind: 'share',
     year: input.year,
-    clientName: input.clientName.trim() || 'Client',
-    company: input.company.trim(),
+    clientName: shareNames.clientName,
+    company: shareNames.company,
     award: input.awardText.trim(),
     stats: shareStats,
     neighborhoods: neighborhoods.slice(0, 3),
@@ -825,6 +846,22 @@ export function buildWrappedSlides(input: WrappedSlideInput): WrappedSlide[] {
     shareUrl: input.shareUrl,
   })
   return slides
+}
+
+/**
+ * The share card’s headline and the line under it.
+ * Business name replaces the person only when the company is non-empty.
+ * The company line is then cleared so the person is not left in the subtitle or the footer.
+ */
+function shareCardIdentity(
+  clientName: string,
+  company: string,
+  mode: WrappedShareCardName | undefined,
+): { clientName: string; company: string } {
+  const person = clientName.trim() || 'Client'
+  const business = company.trim()
+  if (mode === 'business' && business) return { clientName: business, company: '' }
+  return { clientName: person, company: business }
 }
 
 function packCards(listings: WrappedTopListing[] | undefined) {
@@ -873,6 +910,7 @@ export function slidesFromStats(args: {
     topVideoThumbnail: args.stats.topVideoThumbnail,
     listingsFilmed: args.stats.listingsFilmed,
     topListings: args.stats.topListings,
+    shareCardName: args.stats.shareCardName,
     shareUrl: args.shareUrl,
   })
 }
@@ -913,6 +951,7 @@ export function slidesFromFields(args: {
     topVideoThumbnail: args.fields.topVideoThumbnail,
     listingsFilmed: blankableCount(args.fields.listingsFilmed),
     topListings: args.fields.topListings,
+    shareCardName: args.fields.shareCardName,
     shareUrl: args.shareUrl,
   })
 }

@@ -93,6 +93,7 @@ describe('Wrapped story image access', () => {
     assert.match(staffRoute, /audience: 'staff'/)
     assert.match(exampleRoute, /audience: 'staff'/)
     assert.match(exampleRoute, /exampleWrappedRecord/)
+    assert.match(exampleRoute, /searchParams\.get\('card'\)/)
     assert.equal(/audience: 'staff'/.test(publicRoute), false)
     assert.equal(/audience: 'public'/.test(staffRoute), false)
   })
@@ -145,6 +146,29 @@ describe('Wrapped story card', () => {
     assert.equal(STORY_SAFE_TOP, 250)
     assert.equal(STORY_SAFE_BOTTOM, 300)
     assert.equal(STORY_SAFE_TOP + STORY_SAFE_BOTTOM < STORY_IMAGE_HEIGHT, true)
+  })
+
+  it('follows a business-name share slide and leaves the person off the story card', () => {
+    const record = exampleWrappedRecord()
+    record.stats.shareCardName = 'business'
+    const card = storyCardFromSlides(
+      slidesFromStats({
+        year: record.year,
+        clientName: WRAPPED_EXAMPLE.name,
+        company: WRAPPED_EXAMPLE.company,
+        headline: record.headline,
+        awardText: record.awardText,
+        videoMessageUrl: record.videoMessageUrl,
+        stats: record.stats,
+        shareUrl: null,
+      }),
+      { example: true },
+    )
+    assert.ok(card)
+    assert.equal(card?.clientName, 'Reyes Home Group')
+    assert.equal(card?.company, '')
+    assert.equal(JSON.stringify(card).includes('Maya'), false)
+    assert.equal(card?.award, 'The early-morning specialist')
   })
 })
 
