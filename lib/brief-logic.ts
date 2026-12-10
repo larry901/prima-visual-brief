@@ -1,4 +1,5 @@
 import { addMonths, chicagoDate, chicagoToday, chicagoWallTimeToUtc, isIsoDate } from './portal/cycle'
+import { canonicalVideoQuantities } from './video-quantities'
 
 export interface BriefOwner {
   id: number
@@ -69,6 +70,7 @@ const COMPARED_FIELDS: Array<[string, string]> = [
   ['lockbox_code', 'Lockbox code'],
   ['access_notes', 'Access notes'],
   ['video_types', 'Video types'],
+  ['video_quantities', 'Video quantities'],
   ['video_details', 'Video details'],
   ['drive_link', 'Drive link'],
   ['asset_notes', 'Asset notes'],
@@ -78,7 +80,12 @@ export function changedBriefFields(
   before: Record<string, unknown>,
   after: Record<string, unknown>,
 ): string[] {
-  return COMPARED_FIELDS.filter(([key]) => stable(before[key]) !== stable(after[key])).map(([, label]) => label)
+  return COMPARED_FIELDS.filter(([key]) => {
+    if (key === 'video_quantities') {
+      return canonicalVideoQuantities(before[key]) !== canonicalVideoQuantities(after[key])
+    }
+    return stable(before[key]) !== stable(after[key])
+  }).map(([, label]) => label)
 }
 
 /** Calendar day used for the portal list: shoot date, or the Chicago day it was submitted. */

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sendBriefEmail } from '@/lib/email'
 import { sanitizeVideoDetails } from '@/lib/script-photos'
+import { parseVideoSelection } from '@/lib/video-quantities'
 import { readPortalClient } from '@/lib/portal/session'
 import { getPortalStore } from '@/lib/portal/store'
 import { hashToken, newToken } from '@/lib/portal/tokens'
@@ -27,6 +28,7 @@ export async function POST(req: NextRequest) {
       lockboxCode,
       accessNotes,
       videoTypes,
+      videoQuantities,
       videoDetails,
       driveLink,
       assetNotes,
@@ -36,8 +38,9 @@ export async function POST(req: NextRequest) {
     if (!agentName || !propertyAddress || !shootDate || !agentOnSite) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
-    if (!Array.isArray(videoTypes) || videoTypes.length === 0) {
-      return NextResponse.json({ error: 'Select at least one video type' }, { status: 400 })
+    const selection = parseVideoSelection(videoTypes, videoQuantities)
+    if (!selection.ok) {
+      return NextResponse.json({ error: selection.error }, { status: 400 })
     }
 
     const store = getPortalStore()
@@ -59,7 +62,8 @@ export async function POST(req: NextRequest) {
       gate_code: gateCode || null,
       lockbox_code: lockboxCode || null,
       access_notes: accessNotes || null,
-      video_types: JSON.stringify(videoTypes),
+      video_types: JSON.stringify(selection.value.videoTypes),
+      video_quantities: JSON.stringify(selection.value.videoQuantities),
       video_details: JSON.stringify(details),
       drive_link: driveLink || null,
       asset_notes: assetNotes || null,
@@ -76,7 +80,8 @@ export async function POST(req: NextRequest) {
       gateCode,
       lockboxCode,
       accessNotes,
-      videoTypes,
+      videoTypes: selection.value.videoTypes,
+      videoQuantities: selection.value.videoQuantities,
       videoDetails: details as unknown as Record<string, VideoDetail>,
       driveLink,
       assetNotes,

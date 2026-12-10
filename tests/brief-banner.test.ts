@@ -60,6 +60,7 @@ async function brief(store: MemoryStore, owner: ClientRecord, shootDate: string)
     lockbox_code: null,
     access_notes: null,
     video_types: '[]',
+    video_quantities: null,
     video_details: '{}',
     drive_link: null,
     asset_notes: null,

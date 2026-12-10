@@ -18,6 +18,7 @@ import { ensureDemoSeed } from '@/lib/portal/seed'
 import { getPortalStore } from '@/lib/portal/store'
 import ScriptPhotoGallery from '@/components/ScriptPhotoGallery'
 import { scriptPhotosFromDetail } from '@/lib/script-photos'
+import { readVideoQuantities, videoTypeLabel } from '@/lib/video-quantities'
 
 export const dynamic = 'force-dynamic'
 
@@ -95,6 +96,7 @@ export default async function HubBriefPage({ params }: { params: { id: string } 
   const pageId = brief.notion_edit_page_id
   const status = briefEditStatus(pageId, board.edits, notion)
   const videoTypes = readStringList(brief.video_types)
+  const videoQuantities = readVideoQuantities(brief.video_quantities)
   const videoDetails = readVideoDetails(brief.video_details)
   const filePaths = readStringList(brief.file_paths)
   const driveHref = safeHref(brief.drive_link)
@@ -177,7 +179,7 @@ export default async function HubBriefPage({ params }: { params: { id: string } 
         <section className="hub-stack" aria-labelledby="video-sections">
           <h2 id="video-sections">Video sections</h2>
           {videoTypes.map((type) => (
-            <VideoBlock key={type} type={type} detail={videoDetails[type] ?? {}} />
+            <VideoBlock key={type} type={videoTypeLabel(type, videoQuantities)} detail={videoDetails[type] ?? {}} />
           ))}
         </section>
       ) : null}

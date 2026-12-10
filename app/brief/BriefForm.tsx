@@ -1,6 +1,7 @@
 'use client'
 import { useCallback, useState } from 'react'
 import VideoSection, { VideoDetailState } from './VideoSection'
+import { MAX_VIDEO_QUANTITY, quantityFor, videoTypeLabel, type VideoQuantityMap } from '@/lib/video-quantities'
 
 const VIDEO_TYPES = [
   'Listing Tour',
@@ -42,6 +43,7 @@ export default function BriefForm({
     lockboxCode?: string
     accessNotes?: string
     videoTypes?: string[]
+    videoQuantities?: VideoQuantityMap
     videoDetails?: Record<string, VideoDetailState>
     driveLink?: string
     assetNotes?: string
@@ -62,6 +64,9 @@ export default function BriefForm({
   const [lockboxCode, setLockboxCode] = useState(prefill?.lockboxCode ?? '')
   const [accessNotes, setAccessNotes] = useState(prefill?.accessNotes ?? '')
   const [selectedVideoTypes, setSelectedVideoTypes] = useState<string[]>(prefill?.videoTypes ?? [])
+  const [videoQuantities, setVideoQuantities] = useState<VideoQuantityMap>(() =>
+    Object.fromEntries((prefill?.videoTypes ?? []).map((type) => [type, quantityFor(type, prefill?.videoQuantities)])),
+  )
   const [videoDetails, setVideoDetails] = useState<Record<string, VideoDetailState>>(prefill?.videoDetails ?? {})
   const [driveLink, setDriveLink] = useState(prefill?.driveLink ?? '')
   const [assetNotes, setAssetNotes] = useState(prefill?.assetNotes ?? '')
@@ -82,12 +87,25 @@ export default function BriefForm({
   const toggleVideoType = (type: string) => {
     if (selectedVideoTypes.includes(type)) {
       setSelectedVideoTypes(selectedVideoTypes.filter((t) => t !== type))
+      setVideoQuantities((current) => {
+        if (!(type in current)) return current
+        const next = { ...current }
+        delete next[type]
+        return next
+      })
     } else {
       setSelectedVideoTypes([...selectedVideoTypes, type])
+      setVideoQuantities((current) => ({ ...current, [type]: 1 }))
       if (!videoDetails[type]) {
         setVideoDetails({ ...videoDetails, [type]: defaultVideoDetail() })
       }
     }
+  }
+
+  const changeVideoQuantity = (type: string, next: number) => {
+    if (!selectedVideoTypes.includes(type)) return
+    const count = Math.min(MAX_VIDEO_QUANTITY, Math.max(1, next))
+    setVideoQuantities((current) => ({ ...current, [type]: count }))
   }
 
   const updateVideoDetail = (type: string, detail: VideoDetailState) => {
@@ -125,6 +143,9 @@ export default function BriefForm({
           lockboxCode,
           accessNotes,
           videoTypes: selectedVideoTypes,
+          videoQuantities: Object.fromEntries(
+            selectedVideoTypes.map((type) => [type, quantityFor(type, videoQuantities)]),
+          ),
           videoDetails,
           driveLink,
           assetNotes,
@@ -312,24 +333,62 @@ export default function BriefForm({
                 03 — Videos <span className="text-red-500 normal-case">*</span>
               </div>
               <p className="text-sm text-brand-muted mb-4">
-                Select all video types that apply to your shoot &mdash; at least one is required.
+                Select every video type for this shoot &mdash; at least one is required. Set the count when you need more than one of the same type.
               </p>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid gap-2">
                 {VIDEO_TYPES.map((type) => {
                   const active = selectedVideoTypes.includes(type)
+                  const count = quantityFor(type, videoQuantities)
+                  if (!active) {
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => toggleVideoType(type)}
+                        aria-pressed={false}
+                        className="flex w-full items-center min-h-11 px-4 py-2 rounded-xl text-sm font-medium text-left border transition-all bg-gray-100 text-brand-dark border-transparent hover:border-brand-border focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-dark/30"
+                      >
+                        {type}
+                      </button>
+                    )
+                  }
                   return (
-                    <button
+                    <div
                       key={type}
-                      type="button"
-                      onClick={() => toggleVideoType(type)}
-                      className={`px-4 py-2 rounded-full text-sm font-medium border transition-all ${
-                        active
-                          ? 'bg-brand-dark text-white border-brand-dark'
-                          : 'bg-gray-100 text-brand-dark border-transparent hover:border-brand-border'
-                      }`}
+                      className="flex w-full items-center justify-between gap-1 rounded-xl border pl-4 pr-1 bg-brand-dark text-white border-brand-dark"
                     >
-                      {type}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleVideoType(type)}
+                        aria-pressed={true}
+                        className="min-h-11 flex-1 py-2 text-sm font-medium text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 rounded-lg"
+                      >
+                        {type}
+                      </button>
+                      <div role="group" aria-label={`${type} quantity`} className="flex items-center shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => changeVideoQuantity(type, count - 1)}
+                          disabled={count <= 1}
+                          aria-label={`Decrease ${type} quantity`}
+                          className="min-h-11 min-w-11 text-lg leading-none rounded-lg disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                        >
+                          −
+                        </button>
+                        <span className="min-w-8 text-center tabular-nums text-sm font-medium" aria-live="polite">
+                          {count}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => changeVideoQuantity(type, count + 1)}
+                          disabled={count >= MAX_VIDEO_QUANTITY}
+                          aria-label={`Increase ${type} quantity`}
+                          className="min-h-11 min-w-11 text-lg leading-none rounded-lg disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
                   )
                 })}
               </div>
@@ -338,7 +397,7 @@ export default function BriefForm({
             {selectedVideoTypes.map((type) => (
               <div key={type} className="card overflow-hidden">
                 <div className="px-6 py-4 border-b border-brand-border bg-gray-50">
-                  <h3 className="font-display text-lg font-medium">{type}</h3>
+                  <h3 className="font-display text-lg font-medium">{videoTypeLabel(type, videoQuantities)}</h3>
                 </div>
                 <div className="p-6">
                   <VideoSection

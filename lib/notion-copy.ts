@@ -1,4 +1,5 @@
 import { markdownAlt, scriptPhotosFromDetail } from './script-photos'
+import { videoTypeLabel, type VideoQuantityMap } from './video-quantities'
 
 interface TrackRef {
   name?: string
@@ -23,6 +24,8 @@ export interface NotionCopyInput {
   shootDate: string
   submittedAt: string
   videoTypes: string[]
+  /** Omitted on older briefs. Missing types read as quantity 1. */
+  videoQuantities?: VideoQuantityMap | null
   videoDetails: Record<string, NotionVideoDetail>
   driveLink: string | null
   assetNotes: string | null
@@ -98,13 +101,14 @@ export function buildNotionMarkdown(props: NotionCopyInput): string {
 
   if (props.videoType) {
     const detail = props.videoDetails[props.videoType] || {}
-    out.push(`# ${props.videoType} — ${props.propertyAddress}`)
+    const label = videoTypeLabel(props.videoType, props.videoQuantities)
+    out.push(`# ${label} — ${props.propertyAddress}`)
     out.push('')
     out.push(`**Agent:** ${props.agentName}`)
     out.push(`**Property:** ${props.propertyAddress}`)
     out.push(`**Shoot date:** ${fmtDate(props.shootDate)}`)
     out.push('')
-    appendVideoBlock(out, props.videoType, detail, false)
+    appendVideoBlock(out, label, detail, false)
     appendFilesBlock(out, props.driveLink, props.assetNotes)
   } else {
     out.push(`# ${props.agentName} — ${props.propertyAddress}`)
@@ -115,7 +119,7 @@ export function buildNotionMarkdown(props: NotionCopyInput): string {
     out.push('')
     for (const type of props.videoTypes) {
       const detail = props.videoDetails[type] || {}
-      appendVideoBlock(out, type, detail, true)
+      appendVideoBlock(out, videoTypeLabel(type, props.videoQuantities), detail, true)
     }
     appendFilesBlock(out, props.driveLink, props.assetNotes)
   }

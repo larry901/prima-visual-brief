@@ -2,6 +2,7 @@ import type { BriefRow } from './db'
 import { formatLongDate, isIsoDate } from './portal/cycle'
 import { clientEmailAddresses } from './portal/clients'
 import { changedBriefFields, briefEditClosesAt, briefIsEditable, briefShownInPortal, canAccessBrief, type BriefOwner } from './brief-logic'
+import { readVideoQuantities } from './video-quantities'
 import type { PortalStore } from './portal/types'
 
 export function briefSnapshot(brief: BriefRow): string {
@@ -85,6 +86,7 @@ export function prefillFromBrief(brief: BriefRow) {
     lockboxCode: brief.lockbox_code || '',
     accessNotes: brief.access_notes || '',
     videoTypes: JSON.parse(brief.video_types || '[]') as string[],
+    videoQuantities: readVideoQuantities(brief.video_quantities),
     videoDetails: JSON.parse(brief.video_details || '{}'),
     driveLink: brief.drive_link || '',
     assetNotes: brief.asset_notes || '',
@@ -100,6 +102,7 @@ interface BriefUpdateShape {
   lockbox_code: string | null
   access_notes: string | null
   video_types: string
+  video_quantities: string | null
   video_details: string
   drive_link: string | null
   asset_notes: string | null

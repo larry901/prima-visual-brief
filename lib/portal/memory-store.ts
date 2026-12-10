@@ -121,6 +121,11 @@ export class MemoryStore implements PortalStore {
       client.notionClientId = parseNotionPageId(client.notionClientId)
     }
     if (!this.data.briefs) this.data.briefs = []
+    for (const brief of this.data.briefs) {
+      if (typeof brief.video_quantities !== 'string' || !brief.video_quantities.trim()) {
+        brief.video_quantities = null
+      }
+    }
     if (!Array.isArray(this.data.videoStages)) this.data.videoStages = []
     if (!this.data.seq.brief) this.data.seq.brief = 1
     if (!Array.isArray(this.data.personalLinks)) this.data.personalLinks = []
@@ -490,6 +495,7 @@ export class MemoryStore implements PortalStore {
       lockbox_code: row.lockbox_code,
       access_notes: row.access_notes,
       video_types: row.video_types,
+      video_quantities: row.video_quantities ?? null,
       video_details: row.video_details,
       drive_link: row.drive_link,
       asset_notes: row.asset_notes,
@@ -517,6 +523,7 @@ export class MemoryStore implements PortalStore {
     brief.lockbox_code = patch.lockbox_code
     brief.access_notes = patch.access_notes
     brief.video_types = patch.video_types
+    brief.video_quantities = patch.video_quantities
     brief.video_details = patch.video_details
     brief.drive_link = patch.drive_link
     brief.asset_notes = patch.asset_notes
