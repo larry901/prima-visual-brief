@@ -9,6 +9,7 @@ import { changedBriefFields } from '@/lib/brief-logic'
 import type { BriefRow } from '@/lib/db'
 import ScriptPhotoGallery from '@/components/ScriptPhotoGallery'
 import { scriptPhotosFromDetail } from '@/lib/script-photos'
+import { videoTypeLabel } from '@/lib/video-quantities'
 
 export const dynamic = 'force-dynamic'
 
@@ -61,7 +62,7 @@ export default async function PortalBriefPage({ params }: { params: { id: string
                 const photos = scriptPhotosFromDetail(detail)
                 return (
                   <li key={type} className="portal-brief-card">
-                    <p className="portal-film-label">{type}</p>
+                    <p className="portal-film-label">{videoTypeLabel(type, details.videoQuantities)}</p>
                     {detail?.highlights && <p>{detail.highlights}</p>}
                     {detail?.script && <p>{detail.script}</p>}
                     {photos.length > 0 ? <ScriptPhotoGallery photos={photos} /> : null}

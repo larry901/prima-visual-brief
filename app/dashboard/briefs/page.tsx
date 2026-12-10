@@ -5,6 +5,7 @@ import { getPortalStore } from '@/lib/portal/store'
 import Link from 'next/link'
 import LogoutButton from '@/app/dashboard/LogoutButton'
 import DashboardNav from '@/app/dashboard/DashboardNav'
+import { readVideoQuantities, videoTypeLabel } from '@/lib/video-quantities'
 
 function formatDate(dateStr: string) {
   return new Date(dateStr).toLocaleDateString('en-US', {
@@ -51,6 +52,7 @@ export default async function BriefsListPage() {
           <div className="space-y-2">
             {briefs.map((brief) => {
               const videoTypes: string[] = JSON.parse(brief.video_types || '[]')
+              const videoQuantities = readVideoQuantities(brief.video_quantities)
               return (
                 <Link
                   key={brief.id}
@@ -84,7 +86,7 @@ export default async function BriefsListPage() {
                             key={type}
                             className="bg-gray-100 text-brand-dark text-xs px-2 py-0.5 rounded-full"
                           >
-                            {type}
+                            {videoTypeLabel(type, videoQuantities)}
                           </span>
                         ))}
                       </div>

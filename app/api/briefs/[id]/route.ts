@@ -7,6 +7,7 @@ import { droppedScriptPhotoUrls, sanitizeVideoDetails } from '@/lib/script-photo
 import { readPortalClient } from '@/lib/portal/session'
 import { getPortalStore } from '@/lib/portal/store'
 import { hashToken } from '@/lib/portal/tokens'
+import { parseVideoSelection } from '@/lib/video-quantities'
 import type { VideoDetail } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
@@ -33,9 +34,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const propertyAddress = typeof body.propertyAddress === 'string' ? body.propertyAddress.trim() : ''
     const shootDate = typeof body.shootDate === 'string' ? body.shootDate.trim() : ''
     const agentOnSite = typeof body.agentOnSite === 'string' ? body.agentOnSite.trim() : ''
-    const videoTypes = Array.isArray(body.videoTypes) ? body.videoTypes.filter((type: unknown) => typeof type === 'string') : []
-    if (!agentName || !propertyAddress || !shootDate || !agentOnSite || videoTypes.length === 0) {
+    const selection = parseVideoSelection(body.videoTypes, body.videoQuantities)
+    if (!agentName || !propertyAddress || !shootDate || !agentOnSite) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
+    }
+    if (!selection.ok) {
+      return NextResponse.json({ error: selection.error }, { status: 400 })
     }
 
     const details = sanitizeVideoDetails(body.videoDetails)
@@ -47,7 +51,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       gate_code: body.gateCode ? String(body.gateCode) : null,
       lockbox_code: body.lockboxCode ? String(body.lockboxCode) : null,
       access_notes: body.accessNotes ? String(body.accessNotes) : null,
-      video_types: JSON.stringify(videoTypes),
+      video_types: JSON.stringify(selection.value.videoTypes),
+      video_quantities: JSON.stringify(selection.value.videoQuantities),
       video_details: JSON.stringify(details),
       drive_link: body.driveLink ? String(body.driveLink) : null,
       asset_notes: body.assetNotes ? String(body.assetNotes) : null,
@@ -76,6 +81,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         lockboxCode: updated.lockbox_code || undefined,
         accessNotes: updated.access_notes || undefined,
         videoTypes: JSON.parse(updated.video_types || '[]'),
+        videoQuantities: selection.value.videoQuantities,
         videoDetails: details,
         driveLink: updated.drive_link || undefined,
         assetNotes: updated.asset_notes || undefined,

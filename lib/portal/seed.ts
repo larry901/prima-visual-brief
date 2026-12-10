@@ -180,6 +180,7 @@ async function upsertDemoBrief(
     lockbox_code: null,
     access_notes: null,
     video_types: JSON.stringify(['Listing Tour']),
+    video_quantities: null,
     video_details: JSON.stringify(details),
     drive_link: null,
     asset_notes: null,

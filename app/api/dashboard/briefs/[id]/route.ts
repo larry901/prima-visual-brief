@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isAuthenticated } from '@/lib/auth'
 import { scriptPhotosForApi } from '@/lib/script-photos'
+import { readVideoQuantities } from '@/lib/video-quantities'
 import { getPortalStore } from '@/lib/portal/store'
 
 export async function GET(
@@ -21,6 +22,8 @@ export async function GET(
 
   return NextResponse.json({
     brief,
+    // Counts for the selected types. Missing or unreadable values are omitted and read as 1.
+    videoQuantities: readVideoQuantities(brief.video_quantities),
     // Stable public image URLs, keyed by video type, for Notion external image blocks.
     scriptPhotos: scriptPhotosForApi(brief.video_details),
   })

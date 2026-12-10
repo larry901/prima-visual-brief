@@ -46,6 +46,8 @@ export interface BriefRow {
   lockbox_code: string | null
   access_notes: string | null
   video_types: string
+  /** JSON map of video type to count. Null on briefs saved before quantities; those read as 1. */
+  video_quantities: string | null
   video_details: string
   drive_link: string | null
   asset_notes: string | null
@@ -75,6 +77,8 @@ export interface NewBriefRecord {
   lockbox_code: string | null
   access_notes: string | null
   video_types: string
+  /** JSON map of selected video type to count. Null on briefs written before quantities existed. */
+  video_quantities: string | null
   video_details: string
   drive_link: string | null
   asset_notes: string | null
@@ -91,6 +95,7 @@ export interface BriefUpdate {
   lockbox_code: string | null
   access_notes: string | null
   video_types: string
+  video_quantities: string | null
   video_details: string
   drive_link: string | null
   asset_notes: string | null
@@ -143,6 +148,7 @@ async function migrateBriefs(): Promise<void> {
   await sql`ALTER TABLE briefs ADD COLUMN IF NOT EXISTS edit_token_hash TEXT`
   await sql`ALTER TABLE briefs ADD COLUMN IF NOT EXISTS notion_edit_page_id TEXT`
   await sql`ALTER TABLE briefs ADD COLUMN IF NOT EXISTS notion_edit_link TEXT`
+  await sql`ALTER TABLE briefs ADD COLUMN IF NOT EXISTS video_quantities TEXT`
 }
 
 function asIso(value: unknown): string {
@@ -162,6 +168,7 @@ export function mapBriefRow(row: Record<string, unknown>): BriefRow {
     lockbox_code: (row.lockbox_code as string | null) ?? null,
     access_notes: (row.access_notes as string | null) ?? null,
     video_types: String(row.video_types ?? '[]'),
+    video_quantities: videoQuantitiesColumn(row.video_quantities),
     video_details: String(row.video_details ?? '{}'),
     drive_link: (row.drive_link as string | null) ?? null,
     asset_notes: (row.asset_notes as string | null) ?? null,
@@ -176,6 +183,12 @@ export function mapBriefRow(row: Record<string, unknown>): BriefRow {
     notion_edit_page_id: notionEditPageId(row.notion_edit_page_id),
     notion_edit_link: notionEditLink(row.notion_edit_link),
   }
+}
+
+function videoQuantitiesColumn(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed || null
 }
 
 function notionEditPageId(value: unknown): string | null {
@@ -202,6 +215,7 @@ export async function insertBrief(data: {
   lockbox_code?: string
   access_notes?: string
   video_types: string[]
+  video_quantities?: Record<string, number> | null
   video_details: Record<string, VideoDetail>
   drive_link?: string
   asset_notes?: string
@@ -222,6 +236,7 @@ export async function insertBrief(data: {
     lockbox_code: data.lockbox_code ?? null,
     access_notes: data.access_notes ?? null,
     video_types: JSON.stringify(data.video_types),
+    video_quantities: data.video_quantities ? JSON.stringify(data.video_quantities) : null,
     video_details: JSON.stringify(data.video_details),
     drive_link: data.drive_link ?? null,
     asset_notes: data.asset_notes ?? null,
@@ -238,7 +253,7 @@ export async function createBriefRecord(data: NewBriefRecord): Promise<BriefRow>
     INSERT INTO briefs (
       client_name, client_email, client_id, agent_name, property_address, shoot_date,
       agent_on_site, gate_code, lockbox_code, access_notes,
-      video_types, video_details, drive_link, asset_notes, file_paths, edit_token_hash
+      video_types, video_quantities, video_details, drive_link, asset_notes, file_paths, edit_token_hash
     ) VALUES (
       ${data.client_name},
       ${data.client_email},
@@ -251,6 +266,7 @@ export async function createBriefRecord(data: NewBriefRecord): Promise<BriefRow>
       ${data.lockbox_code},
       ${data.access_notes},
       ${data.video_types},
+      ${data.video_quantities},
       ${data.video_details},
       ${data.drive_link},
       ${data.asset_notes},
@@ -275,6 +291,7 @@ export async function updateBriefRecord(id: number, patch: BriefUpdate): Promise
       lockbox_code = ${patch.lockbox_code},
       access_notes = ${patch.access_notes},
       video_types = ${patch.video_types},
+      video_quantities = ${patch.video_quantities},
       video_details = ${patch.video_details},
       drive_link = ${patch.drive_link},
       asset_notes = ${patch.asset_notes},

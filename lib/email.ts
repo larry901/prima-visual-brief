@@ -1,6 +1,7 @@
 import { Resend } from 'resend'
 import { VideoDetail } from './db'
 import { scriptPhotosFromDetail } from './script-photos'
+import { videoTypeLabel, type VideoQuantityMap } from './video-quantities'
 
 function escapeHtml(value: string): string {
   return value
@@ -35,6 +36,8 @@ interface BriefEmailData {
   lockboxCode?: string
   accessNotes?: string
   videoTypes: string[]
+  /** Omitted on older sends. Missing types read as quantity 1. */
+  videoQuantities?: VideoQuantityMap | null
   videoDetails: Record<string, VideoDetail>
   driveLink?: string
   assetNotes?: string
@@ -43,12 +46,13 @@ interface BriefEmailData {
   changedFields?: string[]
 }
 
-export async function sendBriefEmail(data: BriefEmailData) {
+export function buildBriefEmailHtml(data: BriefEmailData): string {
   const videoSections = data.videoTypes.map((type) => {
     const detail = data.videoDetails[type] || ({} as Partial<VideoDetail>)
+    const title = escapeHtml(videoTypeLabel(type, data.videoQuantities))
     return `
       <div style="margin-bottom: 24px; padding: 16px; background: #f9f9f9; border-radius: 8px;">
-        <h3 style="margin: 0 0 12px; color: #1A1A1A; font-size: 16px;">${type}</h3>
+        <h3 style="margin: 0 0 12px; color: #1A1A1A; font-size: 16px;">${title}</h3>
         ${detail.highlights ? `<p><strong>Highlights:</strong> ${detail.highlights}</p>` : ''}
         ${detail.avoid ? `<p><strong>Avoid:</strong> ${detail.avoid}</p>` : ''}
         ${detail.selectedTracks?.length ? `
@@ -110,10 +114,14 @@ export async function sendBriefEmail(data: BriefEmailData) {
     </html>
   `
 
+  return html
+}
+
+export async function sendBriefEmail(data: BriefEmailData) {
   return resendClient().emails.send({
     from: 'Prima Visual <clients@primavisual.io>',
     to: ['clients@primavisual.io', 'editing@primavisual.io'],
     subject: `${data.updated ? 'Brief updated' : 'New Brief'}: ${data.clientName || data.agentName} — ${data.propertyAddress}`,
-    html,
+    html: buildBriefEmailHtml(data),
   })
 }
