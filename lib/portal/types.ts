@@ -1,4 +1,5 @@
 import type { BriefRow, BriefUpdate, NewBriefRecord } from '../db'
+import type { AppointmentMatchOptions } from './appointment-types'
 import type { ClientStage } from './video-progress'
 import type { WrappedDraft, WrappedRecord } from './wrapped'
 
@@ -102,8 +103,13 @@ export interface IngestStore {
     email: string,
     appointmentType: string,
     startAt: string,
+    options?: AppointmentMatchOptions,
   ): Promise<AppointmentRecord | null>
-  listOpenAppointments(email: string, appointmentType: string): Promise<AppointmentRecord[]>
+  listOpenAppointments(
+    email: string,
+    appointmentType: string,
+    options?: AppointmentMatchOptions,
+  ): Promise<AppointmentRecord[]>
   insertAppointment(row: NewAppointment): Promise<AppointmentRecord>
   updateAppointment(id: number, patch: AppointmentPatch): Promise<AppointmentRecord>
 }

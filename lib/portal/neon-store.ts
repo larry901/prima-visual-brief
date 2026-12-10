@@ -17,6 +17,7 @@ import {
   readFrameioUrl,
   readStoredPlanSize,
 } from './clients'
+import { appointmentTypesMatch, firstMatchingAppointment } from './appointment-types'
 import { DEFAULT_COUNTED_TYPES } from './cycle'
 import { normalizeEmail } from './ingest'
 import { parseNotionPageId, storedNotionClientId } from './notion-id'
@@ -708,31 +709,37 @@ export function createNeonStore(): PortalStore {
       return rows[0] ? mapAppointment(rows[0] as AppointmentRow) : null
     },
 
-    async findAppointmentByNaturalKey(email, appointmentType, startAt) {
+    async findAppointmentByNaturalKey(email, appointmentType, startAt, options) {
       await ensureReady()
       const sql = sqlClient()
       const rows = await sql`
         SELECT * FROM appointments
         WHERE lower(client_email) = ${normalizeEmail(email)}
-          AND lower(appointment_type) = ${appointmentType.trim().toLowerCase()}
           AND start_at = CAST(${startAt} AS timestamptz)
-        LIMIT 1
+        ORDER BY id ASC
       `
-      return rows[0] ? mapAppointment(rows[0] as AppointmentRow) : null
+      const match = firstMatchingAppointment(
+        rows as AppointmentRow[],
+        (row) => row.appointment_type,
+        appointmentType,
+        options,
+      )
+      return match ? mapAppointment(match) : null
     },
 
-    async listOpenAppointments(email, appointmentType) {
+    async listOpenAppointments(email, appointmentType, options) {
       await ensureReady()
       const sql = sqlClient()
       const rows = await sql`
         SELECT * FROM appointments
         WHERE lower(client_email) = ${normalizeEmail(email)}
-          AND lower(appointment_type) = ${appointmentType.trim().toLowerCase()}
           AND needs_review = FALSE
           AND status IN ('scheduled', 'rescheduled')
         ORDER BY start_at ASC
       `
-      return (rows as AppointmentRow[]).map(mapAppointment)
+      return (rows as AppointmentRow[])
+        .filter((row) => appointmentTypesMatch(row.appointment_type, appointmentType, options))
+        .map(mapAppointment)
     },
 
     async insertAppointment(row: NewAppointment) {

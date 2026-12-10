@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'crypto'
 import { applyDiscoveryLead } from '../hub/leads'
 import type { HubStore } from '../hub/types'
-import { isDiscoveryAppointmentType } from './appointment-types'
+import { isDiscoveryAppointmentType, normalizeAppointmentType } from './appointment-types'
 import { normalizeEmail as normalizeEmailAddress } from './email'
 
 export { normalizeEmail } from './email'
@@ -174,7 +174,10 @@ export async function applyIngestEvent(event: IngestEvent, store: IngestStore): 
     return result('updated', updated)
   }
 
-  const atSlot = await store.findAppointmentByNaturalKey(email, appointmentType, startAt)
+  // Cancel and reschedule emails may use a renamed Acuity type. A new booking stays exact
+  // so "Prima Visual Shoot" is not folded into an older Shoot Day or Shoot Plus row.
+  const typeMatch = { legacyAlias: event.event !== 'new' }
+  const atSlot = await store.findAppointmentByNaturalKey(email, appointmentType, startAt, typeMatch)
 
   if (event.event === 'new') {
     if (atSlot) {
@@ -189,7 +192,7 @@ export async function applyIngestEvent(event: IngestEvent, store: IngestStore): 
       if (atSlot.status === 'cancelled') return result('unchanged', atSlot)
       return result('updated', await store.updateAppointment(atSlot.id, { status: 'cancelled', rawSubject: draft.rawSubject }))
     }
-    const open = await store.listOpenAppointments(email, appointmentType)
+    const open = await store.listOpenAppointments(email, appointmentType, typeMatch)
     if (open.length === 1) {
       return result('updated', await store.updateAppointment(open[0].id, { status: 'cancelled', rawSubject: draft.rawSubject }))
     }
@@ -206,7 +209,11 @@ export async function applyIngestEvent(event: IngestEvent, store: IngestStore): 
   }
 
   if (atSlot && atSlot.status !== 'cancelled') {
-    if (atSlot.status === 'rescheduled' && atSlot.startAt === startAt && atSlot.appointmentType === appointmentType) {
+    if (
+      atSlot.status === 'rescheduled' &&
+      atSlot.startAt === startAt &&
+      normalizeAppointmentType(atSlot.appointmentType) === normalizeAppointmentType(appointmentType)
+    ) {
       return result('unchanged', atSlot)
     }
     return result(
@@ -224,17 +231,18 @@ export async function applyIngestEvent(event: IngestEvent, store: IngestStore): 
     )
   }
 
-  const open = (await store.listOpenAppointments(email, appointmentType)).filter((row) => row.startAt !== startAt)
-  if (open.length === 1) {
+  const open = await store.listOpenAppointments(email, appointmentType, typeMatch)
+  const movable = open.filter((row) => row.startAt !== startAt)
+  if (movable.length === 1 && open.length === movable.length) {
     return result(
       'updated',
-      await store.updateAppointment(open[0].id, {
+      await store.updateAppointment(movable[0].id, {
         status: 'rescheduled',
         startAt,
         appointmentType,
         clientName: draft.clientName,
         rawSubject: draft.rawSubject,
-        clientId: draft.clientId ?? open[0].clientId,
+        clientId: draft.clientId ?? movable[0].clientId,
         needsReview: draft.needsReview,
         reviewReason: draft.reviewReason,
       }),

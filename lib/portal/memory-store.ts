@@ -1,5 +1,10 @@
 import type { BriefRow, BriefUpdate, NewBriefRecord } from '../db'
 import { attachClientEmails, clientEmailAddresses, normalizeClientEmails, readFrameioUrl, emailList } from './clients'
+import {
+  appointmentTypesMatch,
+  firstMatchingAppointment,
+  type AppointmentMatchOptions,
+} from './appointment-types'
 import { DEFAULT_COUNTED_TYPES } from './cycle'
 import { clientOwnsBrief } from '../brief-logic'
 import { normalizeEmail } from './ingest'
@@ -100,10 +105,6 @@ function planFields(input: ClientInput, existing: ClientRecord | null) {
 
 function sameInstant(a: string, b: string): boolean {
   return new Date(a).getTime() === new Date(b).getTime()
-}
-
-function sameType(a: string, b: string): boolean {
-  return a.trim().toLowerCase() === b.trim().toLowerCase()
 }
 
 export class MemoryStore implements PortalStore {
@@ -231,24 +232,29 @@ export class MemoryStore implements PortalStore {
     return this.data.appointments.find((row) => row.acuityAppointmentId === acuityId) ?? null
   }
 
-  async findAppointmentByNaturalKey(email: string, appointmentType: string, startAt: string): Promise<AppointmentRecord | null> {
+  async findAppointmentByNaturalKey(
+    email: string,
+    appointmentType: string,
+    startAt: string,
+    options?: AppointmentMatchOptions,
+  ): Promise<AppointmentRecord | null> {
     const norm = normalizeEmail(email)
-    return (
-      this.data.appointments.find(
-        (row) =>
-          row.clientEmail === norm &&
-          sameType(row.appointmentType, appointmentType) &&
-          sameInstant(row.startAt, startAt),
-      ) ?? null
+    const atTime = this.data.appointments.filter(
+      (row) => row.clientEmail === norm && sameInstant(row.startAt, startAt),
     )
+    return firstMatchingAppointment(atTime, (row) => row.appointmentType, appointmentType, options)
   }
 
-  async listOpenAppointments(email: string, appointmentType: string): Promise<AppointmentRecord[]> {
+  async listOpenAppointments(
+    email: string,
+    appointmentType: string,
+    options?: AppointmentMatchOptions,
+  ): Promise<AppointmentRecord[]> {
     const norm = normalizeEmail(email)
     return this.data.appointments.filter(
       (row) =>
         row.clientEmail === norm &&
-        sameType(row.appointmentType, appointmentType) &&
+        appointmentTypesMatch(row.appointmentType, appointmentType, options) &&
         !row.needsReview &&
         (row.status === 'scheduled' || row.status === 'rescheduled'),
     )
