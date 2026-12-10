@@ -4,6 +4,7 @@ import {
   addMonths,
   chicagoDate,
   chicagoWallTimeToUtc,
+  isCountedType,
   resolveCycle,
   shootsRemaining,
 } from '../lib/portal/cycle'
@@ -181,5 +182,33 @@ describe('shoots remaining', () => {
   it('converts Chicago wall time across standard and daylight offsets', () => {
     assert.equal(chicagoWallTimeToUtc('2026-01-15', 10, 0).toISOString(), '2026-01-15T16:00:00.000Z')
     assert.equal(chicagoWallTimeToUtc('2026-07-15', 10, 0).toISOString(), '2026-07-15T15:00:00.000Z')
+  })
+
+  it('ignores a trailing calendar suffix without merging the three Prima shoot names', () => {
+    const prima = ['Prima Visual Shoot Day', 'Prima Visual Shoot Plus', 'Prima Visual Shoot']
+    assert.equal(isCountedType('Prima Visual Shoot Plus (Prima Visual)', prima), true)
+    assert.equal(isCountedType('Prima Visual Shoot Day (Prima Visual)', prima), true)
+    assert.equal(isCountedType('Prima Visual Shoot (Prima Visual)', prima), true)
+    assert.equal(isCountedType('prima visual shoot plus (prima visual)', ['Prima Visual Shoot Plus']), true)
+    assert.equal(isCountedType('Prima Visual Shoot Plus', ['Prima Visual Shoot Plus (Prima Visual)']), true)
+    assert.equal(isCountedType('Listing Shoot (Prima Visual)', ['Listing Shoot']), true)
+
+    assert.equal(isCountedType('Prima Visual Shoot', ['Prima Visual Shoot Plus', 'Prima Visual Shoot Day']), false)
+    assert.equal(isCountedType('Prima Visual Shoot (Prima Visual)', ['Prima Visual Shoot Plus']), false)
+    assert.equal(isCountedType('Prima Visual Shoot Plus (Prima Visual)', ['Prima Visual Shoot Day']), false)
+    assert.equal(isCountedType('Prima Visual Shoot Day', ['Prima Visual Shoot Plus']), false)
+    assert.equal(isCountedType('Discovery Call (Prima Visual)', ['Discovery Call', 'Listing Shoot']), false)
+
+    const tally = shootsRemaining({
+      planSize: 4,
+      ...cycle,
+      countedTypes: ['Prima Visual Shoot Plus', 'Prima Visual Shoot'],
+      appointments: [
+        { appointmentType: 'Prima Visual Shoot Plus (Prima Visual)', startAt: '2026-03-02T16:00:00.000Z', status: 'scheduled' },
+        { appointmentType: 'Prima Visual Shoot (Prima Visual)', startAt: '2026-03-03T16:00:00.000Z', status: 'scheduled' },
+        { appointmentType: 'Prima Visual Shoot Day', startAt: '2026-03-04T16:00:00.000Z', status: 'scheduled' },
+      ],
+    })
+    assert.deepEqual(tally, { used: 2, remaining: 2 })
   })
 })

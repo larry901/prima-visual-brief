@@ -1,6 +1,6 @@
 /** Billing-cycle math for the client portal. Pure functions, no database. */
 
-import { isDiscoveryAppointmentType } from './appointment-types'
+import { isDiscoveryAppointmentType, normalizeAppointmentType } from './appointment-types'
 
 export const CHICAGO = 'America/Chicago'
 
@@ -106,9 +106,9 @@ export function resolveCycle(storedRenewal: string, today: string, anchorDay?: n
 
 export function isCountedType(type: string, countedTypes: string[]): boolean {
   if (isDiscoveryAppointmentType(type)) return false
-  const norm = type.trim().toLowerCase()
+  const norm = normalizeAppointmentType(type)
   if (!norm) return false
-  return countedTypes.some((entry) => entry.trim().toLowerCase() === norm)
+  return countedTypes.some((entry) => normalizeAppointmentType(entry) === norm)
 }
 
 export function shootsRemaining(args: {

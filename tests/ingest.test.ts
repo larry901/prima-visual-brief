@@ -144,6 +144,136 @@ describe('acuity ingest', () => {
   })
 })
 
+describe('renamed Prima shoot types', () => {
+  const DAY = 'Prima Visual Shoot Day'
+  const PLUS = 'Prima Visual Shoot Plus'
+  const PLAIN = 'Prima Visual Shoot'
+  const OTHER = '2026-11-19T16:00:00.000Z'
+
+  function booked(type: string, start = START, kind: IngestEvent['event'] = 'new') {
+    return event({
+      event: kind,
+      appointment_type: type,
+      start,
+      acuity_appointment_id: undefined,
+      raw_subject: `Appointment: ${type}`,
+    })
+  }
+
+  it('cancels a Shoot Day row when the email says Shoot Plus', async () => {
+    const store = await roster()
+    const created = await applyIngestEvent(booked(DAY), store)
+    const cancelled = await applyIngestEvent(booked(PLUS, START, 'cancelled'), store)
+    const replay = await applyIngestEvent(booked('prima visual shoot plus', START, 'cancelled'), store)
+    assert.equal(cancelled.action, 'updated')
+    assert.equal(cancelled.needs_review, false)
+    assert.equal(cancelled.appointment_id, created.appointment_id)
+    assert.equal(replay.action, 'unchanged')
+    assert.equal(store.data.appointments.length, 1)
+    assert.equal(store.data.appointments[0].status, 'cancelled')
+    assert.equal(store.data.appointments[0].appointmentType, DAY)
+  })
+
+  it('ignores a trailing calendar suffix on cancel and reschedule', async () => {
+    const store = await roster()
+    await applyIngestEvent(booked(`${DAY} (Prima Visual)`), store)
+    const cancelled = await applyIngestEvent(booked(`${PLUS} (Prima Visual)`, OTHER, 'cancelled'), store)
+    assert.equal(cancelled.action, 'updated')
+    assert.equal(cancelled.needs_review, false)
+    assert.equal(store.data.appointments.length, 1)
+    assert.equal(store.data.appointments[0].status, 'cancelled')
+
+    const listing = await roster()
+    await applyIngestEvent(booked('Listing Shoot'), listing)
+    const listingCancel = await applyIngestEvent(booked('Listing Shoot (Prima Visual)', OTHER, 'cancelled'), listing)
+    assert.equal(listingCancel.action, 'updated')
+    assert.equal(listing.data.appointments.length, 1)
+    assert.equal(listing.data.appointments[0].status, 'cancelled')
+    assert.equal(listing.data.appointments[0].appointmentType, 'Listing Shoot')
+  })
+
+  it('moves a Shoot Day row when the reschedule email says Shoot Plus', async () => {
+    const store = await roster()
+    const created = await applyIngestEvent(booked(DAY), store)
+    const moved = await applyIngestEvent(booked(`${PLUS} (Prima Visual)`, LATER, 'rescheduled'), store)
+    const replay = await applyIngestEvent(booked(PLUS, LATER, 'rescheduled'), store)
+    assert.equal(moved.action, 'updated')
+    assert.equal(moved.appointment_id, created.appointment_id)
+    assert.equal(replay.action, 'unchanged')
+    assert.equal(store.data.appointments.length, 1)
+    assert.equal(store.data.appointments[0].status, 'rescheduled')
+    assert.equal(store.data.appointments[0].startAt, LATER)
+    assert.equal(store.data.appointments[0].appointmentType, `${PLUS} (Prima Visual)`)
+  })
+
+  it('does not treat Prima Visual Shoot as Shoot Day or Shoot Plus', async () => {
+    const store = await roster()
+    await applyIngestEvent(booked(DAY), store)
+    await applyIngestEvent(booked(PLUS, OTHER), store)
+    const cancelled = await applyIngestEvent(booked(`${PLAIN} (Prima Visual)`, LATER, 'cancelled'), store)
+    const rescheduled = await applyIngestEvent(booked(PLAIN, LATER, 'rescheduled'), store)
+    assert.equal(cancelled.needs_review, true)
+    assert.equal(cancelled.review_reason, 'unknown_appointment')
+    assert.equal(rescheduled.action, 'created')
+    assert.equal(rescheduled.needs_review, false)
+    const stillOpen = store.data.appointments.filter((row) => row.status !== 'cancelled' && !row.needsReview)
+    assert.equal(stillOpen.length, 3)
+    assert.ok(stillOpen.some((row) => row.appointmentType === DAY && row.startAt === START))
+    assert.ok(stillOpen.some((row) => row.appointmentType === PLUS && row.startAt === OTHER))
+    assert.ok(stillOpen.some((row) => row.appointmentType === PLAIN && row.startAt === LATER))
+  })
+
+  it('keeps a new Shoot Plus booking distinct from an existing Shoot Day', async () => {
+    const store = await roster()
+    await applyIngestEvent(booked(DAY), store)
+    const plus = await applyIngestEvent(booked(`${PLUS} (Prima Visual)`), store)
+    const plain = await applyIngestEvent(booked(PLAIN), store)
+    assert.equal(plus.action, 'created')
+    assert.equal(plain.action, 'created')
+    assert.equal(store.data.appointments.length, 3)
+    assert.equal(store.data.appointments[0].status, 'scheduled')
+  })
+
+  it('treats a suffixed replay of the same new booking as unchanged', async () => {
+    const store = await roster()
+    const created = await applyIngestEvent(booked('Listing Shoot'), store)
+    const again = await applyIngestEvent(booked('Listing Shoot (Prima Visual)'), store)
+    assert.equal(again.action, 'unchanged')
+    assert.equal(again.appointment_id, created.appointment_id)
+    assert.equal(store.data.appointments.length, 1)
+  })
+
+  it('does not guess when both the old and new shoot names are still open', async () => {
+    const store = await roster()
+    await applyIngestEvent(booked(DAY, START), store)
+    await applyIngestEvent(booked(PLUS, OTHER), store)
+    const cancelled = await applyIngestEvent(booked(PLUS, LATER, 'cancelled'), store)
+    assert.equal(cancelled.needs_review, true)
+    assert.equal(cancelled.review_reason, 'ambiguous_cancel')
+    const open = store.data.appointments.filter((row) => row.status === 'scheduled')
+    assert.equal(open.length, 2)
+
+    const reschedule = await roster()
+    await applyIngestEvent(booked(DAY, START), reschedule)
+    await applyIngestEvent(booked(PLUS, OTHER), reschedule)
+    const moved = await applyIngestEvent(booked(PLUS, LATER, 'rescheduled'), reschedule)
+    assert.equal(moved.needs_review, true)
+    assert.equal(moved.review_reason, 'ambiguous_reschedule')
+    assert.ok(reschedule.data.appointments.filter((row) => !row.needsReview).every((row) => row.startAt !== LATER))
+  })
+
+  it('cancels the exact renamed row when it shares a time with the old name', async () => {
+    const store = await roster()
+    await applyIngestEvent(booked(DAY, START), store)
+    const plus = await applyIngestEvent(booked(PLUS, START), store)
+    const cancelled = await applyIngestEvent(booked(PLUS, START, 'cancelled'), store)
+    assert.equal(cancelled.action, 'updated')
+    assert.equal(cancelled.appointment_id, plus.appointment_id)
+    assert.equal(store.data.appointments.find((row) => row.appointmentType === DAY)?.status, 'scheduled')
+    assert.equal(store.data.appointments.find((row) => row.appointmentType === PLUS)?.status, 'cancelled')
+  })
+})
+
 describe('POST /api/ingest/acuity', () => {
   const token = 'test-ingest-token'
 

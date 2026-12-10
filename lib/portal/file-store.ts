@@ -53,9 +53,9 @@ export function createFileStore(filePath: string): PortalStore {
     deleteClient: (id) => run((store) => store.deleteClient(id)),
     updateRenewal: (id, renewalDate) => run((store) => store.updateRenewal(id, renewalDate)),
     findAppointmentByAcuityId: (id) => run((store) => store.findAppointmentByAcuityId(id)),
-    findAppointmentByNaturalKey: (email, type, start) =>
-      run((store) => store.findAppointmentByNaturalKey(email, type, start)),
-    listOpenAppointments: (email, type) => run((store) => store.listOpenAppointments(email, type)),
+    findAppointmentByNaturalKey: (email, type, start, options) =>
+      run((store) => store.findAppointmentByNaturalKey(email, type, start, options)),
+    listOpenAppointments: (email, type, options) => run((store) => store.listOpenAppointments(email, type, options)),
     insertAppointment: (row) => run((store) => store.insertAppointment(row)),
     updateAppointment: (id, patch) => run((store) => store.updateAppointment(id, patch)),
     listAppointmentsForClient: (clientId) => run((store) => store.listAppointmentsForClient(clientId)),
