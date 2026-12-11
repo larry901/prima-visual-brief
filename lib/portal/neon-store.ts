@@ -19,7 +19,7 @@ import {
 } from './clients'
 import { appointmentTypesMatch, firstMatchingAppointment } from './appointment-types'
 import { DEFAULT_COUNTED_TYPES } from './cycle'
-import { normalizeEmail } from './ingest'
+import { normalizeEmail, normalizeStoredLocation } from './ingest'
 import { parseNotionPageId, storedNotionClientId } from './notion-id'
 import { PERSONAL_LINK_DAY_WINDOW_MS } from './personal-link'
 import { isClientStage, type ClientStage } from './video-progress'
@@ -134,6 +134,7 @@ interface AppointmentRow {
   client_email: string
   client_name: string
   raw_subject: string | null
+  location?: string | null
   needs_review: boolean
   review_reason: string | null
   created_at?: string | Date | null
@@ -231,6 +232,7 @@ function mapAppointment(row: AppointmentRow): AppointmentRecord {
     clientEmail: row.client_email,
     clientName: row.client_name,
     rawSubject: row.raw_subject,
+    location: normalizeStoredLocation(row.location),
     needsReview: asBool(row.needs_review),
     reviewReason: row.review_reason,
     createdAt: row.created_at == null ? undefined : asIso(row.created_at),
@@ -322,6 +324,7 @@ export function createNeonStore(): PortalStore {
         client_email TEXT NOT NULL,
         client_name TEXT NOT NULL DEFAULT '',
         raw_subject TEXT,
+        location TEXT,
         needs_review BOOLEAN NOT NULL DEFAULT FALSE,
         review_reason TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -330,6 +333,7 @@ export function createNeonStore(): PortalStore {
     `
     await sql`CREATE INDEX IF NOT EXISTS appointments_client_id_idx ON appointments (client_id)`
     await sql`CREATE INDEX IF NOT EXISTS appointments_email_idx ON appointments (lower(client_email))`
+    await sql`ALTER TABLE appointments ADD COLUMN IF NOT EXISTS location TEXT`
     await sql`
       CREATE TABLE IF NOT EXISTS magic_links (
         id SERIAL PRIMARY KEY,
@@ -748,7 +752,7 @@ export function createNeonStore(): PortalStore {
       const rows = await sql`
         INSERT INTO appointments (
           client_id, acuity_appointment_id, appointment_type, start_at, status, source,
-          client_email, client_name, raw_subject, needs_review, review_reason
+          client_email, client_name, raw_subject, location, needs_review, review_reason
         ) VALUES (
           ${row.clientId},
           ${row.acuityAppointmentId},
@@ -759,6 +763,7 @@ export function createNeonStore(): PortalStore {
           ${row.clientEmail},
           ${row.clientName},
           ${row.rawSubject},
+          ${normalizeStoredLocation(row.location)},
           ${row.needsReview},
           ${row.reviewReason}
         )
@@ -773,7 +778,12 @@ export function createNeonStore(): PortalStore {
       const currentRows = await sql`SELECT * FROM appointments WHERE id = ${id} LIMIT 1`
       if (!currentRows[0]) throw new Error('Appointment not found')
       const current = mapAppointment(currentRows[0] as AppointmentRow)
-      const next: AppointmentRecord = { ...current, ...patch }
+      const next: AppointmentRecord = {
+        ...current,
+        ...patch,
+        location:
+          patch.location !== undefined ? normalizeStoredLocation(patch.location) : normalizeStoredLocation(current.location),
+      }
       const rows = await sql`
         UPDATE appointments SET
           client_id = ${next.clientId},
@@ -783,6 +793,7 @@ export function createNeonStore(): PortalStore {
           client_email = ${next.clientEmail},
           client_name = ${next.clientName},
           raw_subject = ${next.rawSubject},
+          location = ${next.location},
           needs_review = ${next.needsReview},
           review_reason = ${next.reviewReason},
           updated_at = NOW()

@@ -26,6 +26,7 @@ export default function BriefForm({
   initialAgentName = '',
   initialEmail = '',
   initialShootDate = '',
+  initialPropertyAddress = '',
   prefill,
   edit,
   backHref,
@@ -33,6 +34,7 @@ export default function BriefForm({
   initialAgentName?: string
   initialEmail?: string
   initialShootDate?: string
+  initialPropertyAddress?: string
   prefill?: {
     agentName?: string
     email?: string
@@ -57,7 +59,7 @@ export default function BriefForm({
   const [error, setError] = useState<string | null>(null)
 
   const [agentName, setAgentName] = useState(prefill?.agentName ?? initialAgentName)
-  const [propertyAddress, setPropertyAddress] = useState(prefill?.propertyAddress ?? '')
+  const [propertyAddress, setPropertyAddress] = useState(prefill?.propertyAddress ?? initialPropertyAddress)
   const [shootDate, setShootDate] = useState(prefill?.shootDate ?? initialShootDate)
   const [agentOnSite, setAgentOnSite] = useState(prefill?.agentOnSite ?? '')
   const [gateCode, setGateCode] = useState(prefill?.gateCode ?? '')
@@ -223,8 +225,9 @@ export default function BriefForm({
           </p>
           {email && (
             <p className="text-sm text-brand-muted mt-3">
-              Prefilled for {email}
-              {shootDate ? ` · shoot ${shootDate}` : ''}.
+            Prefilled for {email}
+            {shootDate ? ` · shoot ${shootDate}` : ''}
+            {propertyAddress ? ` · ${propertyAddress}` : ''}.
             </p>
           )}
         </div>

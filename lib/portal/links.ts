@@ -1,5 +1,12 @@
+import { isIsoDate } from './cycle'
+
 /** Public scheduler for per-project clients. Subscription clients never use this. */
 export const GENERIC_SCHEDULER = 'https://primavisual.as.me/'
+
+/** Matches the address stored on an appointment and the `/brief` query. */
+export const BRIEF_ADDRESS_MAX = 300
+const BRIEF_NAME_MAX = 120
+const BRIEF_EMAIL_MAX = 200
 
 const PREFILL_KEYS = ['firstName', 'lastName', 'email'] as const
 
@@ -50,11 +57,62 @@ export function bookingUrl(args: {
   }
 }
 
-export function briefFormHref(args: { name: string; email: string; shootDate?: string | null }): string {
+function clipQuery(value: string | null | undefined, max: number): string {
+  if (typeof value !== 'string') return ''
+  return value.trim().slice(0, max)
+}
+
+function firstQuery(value: string | string[] | undefined): string {
+  const raw = Array.isArray(value) ? value[0] : value
+  return typeof raw === 'string' ? raw : ''
+}
+
+/**
+ * Link to `/brief` with whatever we already know.
+ * The form's matching fields are agent name, email, shoot date, and property address.
+ * There is no company field on the form, so the roster company is not sent.
+ */
+export function briefFormHref(args: {
+  name?: string | null
+  email?: string | null
+  shootDate?: string | null
+  propertyAddress?: string | null
+}): string {
   const params = new URLSearchParams()
-  if (args.name) params.set('name', args.name)
-  if (args.email) params.set('email', args.email)
-  if (args.shootDate) params.set('shoot', args.shootDate)
+  const name = clipQuery(args.name, BRIEF_NAME_MAX)
+  const email = clipQuery(args.email, BRIEF_EMAIL_MAX)
+  const shoot = typeof args.shootDate === 'string' ? args.shootDate.trim() : ''
+  const address = clipQuery(args.propertyAddress, BRIEF_ADDRESS_MAX)
+  if (name) params.set('name', name)
+  if (email) params.set('email', email)
+  if (shoot) params.set('shoot', shoot)
+  if (address) params.set('address', address)
   const query = params.toString()
   return query ? `/brief?${query}` : '/brief'
+}
+
+/** Values `/brief` should drop into the form. Invalid shoot dates are left blank. */
+export function readBriefSearchParams(searchParams: {
+  name?: string | string[]
+  email?: string | string[]
+  shoot?: string | string[]
+  address?: string | string[]
+  location?: string | string[]
+  property?: string | string[]
+  property_address?: string | string[]
+}): { name: string; email: string; shoot: string; propertyAddress: string } {
+  const shoot = firstQuery(searchParams.shoot).trim()
+  const propertyAddress = clipQuery(
+    firstQuery(searchParams.address) ||
+      firstQuery(searchParams.location) ||
+      firstQuery(searchParams.property) ||
+      firstQuery(searchParams.property_address),
+    BRIEF_ADDRESS_MAX,
+  )
+  return {
+    name: clipQuery(firstQuery(searchParams.name), BRIEF_NAME_MAX),
+    email: clipQuery(firstQuery(searchParams.email), BRIEF_EMAIL_MAX),
+    shoot: isIsoDate(shoot) ? shoot : '',
+    propertyAddress,
+  }
 }

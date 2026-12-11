@@ -287,6 +287,8 @@
   font-size: 12px;
 }
 .portal-shoot-when { font-size: 1.15rem; margin: 6px 0 14px; }
+.portal-shoot-where { color: #d4d4d4; font-size: 0.95rem; margin: 6px 0 0; }
+.portal-shoot-actions .portal-shoot-locked { text-align: center; }
 .portal-countdown {
   display: flex;
   flex-wrap: wrap;
@@ -306,16 +308,19 @@
 .portal-empty { color: #d4d4d4; display: grid; gap: 4px; }
 .portal-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .portal-list li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
+  display: grid;
+  gap: 2px;
+  align-items: stretch;
   border-top: 1px solid rgba(var(--portal-accent-rgb), 0.4);
   padding-top: 12px;
   color: #ffffff;
   text-decoration: none;
 }
 .portal-list a { color: var(--portal-accent-text); font-weight: 600; }
+.portal-list a.portal-btn {
+  color: var(--portal-on-accent);
+  font-weight: 700;
+}
 .portal-films { margin-top: 44px; }
 .portal-films-intro { color: #d4d4d4; margin: 0 0 14px; }
 .portal-film-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }

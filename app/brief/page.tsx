@@ -1,20 +1,27 @@
-import { isIsoDate } from '@/lib/portal/cycle'
+import { readBriefSearchParams } from '@/lib/portal/links'
 import BriefForm from './BriefForm'
 
 export default function BriefPage({
   searchParams,
 }: {
-  searchParams: { name?: string; email?: string; shoot?: string }
+  searchParams: {
+    name?: string
+    email?: string
+    shoot?: string
+    address?: string
+    location?: string
+    property?: string
+    property_address?: string
+  }
 }) {
-  const shoot = searchParams.shoot && isIsoDate(searchParams.shoot) ? searchParams.shoot : ''
-  const name = searchParams.name?.slice(0, 120) ?? ''
-  const email = searchParams.email?.slice(0, 200) ?? ''
+  const prefill = readBriefSearchParams(searchParams)
   return (
     <BriefForm
-      key={`${name}|${email}|${shoot}`}
-      initialAgentName={name}
-      initialEmail={email}
-      initialShootDate={shoot}
+      key={`${prefill.name}|${prefill.email}|${prefill.shoot}|${prefill.propertyAddress}`}
+      initialAgentName={prefill.name}
+      initialEmail={prefill.email}
+      initialShootDate={prefill.shoot}
+      initialPropertyAddress={prefill.propertyAddress}
     />
   )
 }
