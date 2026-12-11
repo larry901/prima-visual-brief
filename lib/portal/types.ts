@@ -64,6 +64,11 @@ export interface AppointmentRecord {
   clientEmail: string
   clientName: string
   rawSubject: string | null
+  /**
+   * Property address from the booking, when the ingest payload included one.
+   * Null on older rows and when the booking had no address.
+   */
+  location: string | null
   needsReview: boolean
   reviewReason: string | null
   /** When the row was stored. Older in-memory rows may omit it. */
@@ -80,6 +85,11 @@ export interface NewAppointment {
   clientEmail: string
   clientName: string
   rawSubject: string | null
+  /**
+   * Property address from the booking. Omit it to store null on insert.
+   * On update, omit it to leave the stored address unchanged.
+   */
+  location?: string | null
   needsReview: boolean
   reviewReason: string | null
 }
@@ -92,6 +102,8 @@ export interface AppointmentPatch {
   clientEmail?: string
   clientName?: string
   rawSubject?: string | null
+  /** Set to replace the stored address. Omit to leave it unchanged. Null clears it. */
+  location?: string | null
   needsReview?: boolean
   reviewReason?: string | null
 }

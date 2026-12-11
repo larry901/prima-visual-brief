@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { MemoryStore } from '../lib/portal/memory-store'
-import { GENERIC_SCHEDULER, bookingUrl, withClientPrefill } from '../lib/portal/links'
+import { BRIEF_ADDRESS_MAX, GENERIC_SCHEDULER, bookingUrl, briefFormHref, readBriefSearchParams, withClientPrefill } from '../lib/portal/links'
 import { loadPortalView } from '../lib/portal/view'
 
 describe('scheduling URL merge', () => {
@@ -87,6 +87,93 @@ describe('scheduling URL merge', () => {
     assert.notEqual(parsed.hostname, 'primavisual.as.me')
     assert.equal(parsed.searchParams.get('certificate'), 'EXAMPLE-CODE')
     assert.equal(parsed.searchParams.get('firstName'), 'Maya')
+  })
+})
+
+describe('brief form link', () => {
+  it('carries name, email, shoot date, and property address', () => {
+    const href = briefFormHref({
+      name: 'Maya Chen',
+      email: 'maya.chen@example.com',
+      shootDate: '2026-11-18',
+      propertyAddress: '1426 Cortlandt St, Houston, TX 77008',
+    })
+    const url = new URL(href, 'https://brief.primavisual.io')
+    assert.equal(url.pathname, '/brief')
+    assert.equal(url.searchParams.get('name'), 'Maya Chen')
+    assert.equal(url.searchParams.get('email'), 'maya.chen@example.com')
+    assert.equal(url.searchParams.get('shoot'), '2026-11-18')
+    assert.equal(url.searchParams.get('address'), '1426 Cortlandt St, Houston, TX 77008')
+    assert.equal(url.searchParams.get('company'), null)
+  })
+
+  it('omits a blank address and still links name and email', () => {
+    const href = briefFormHref({
+      name: '  Ada Lovelace  ',
+      email: ' ada@example.com ',
+      shootDate: '  ',
+      propertyAddress: '   ',
+    })
+    const url = new URL(href, 'https://brief.primavisual.io')
+    assert.equal(url.searchParams.get('name'), 'Ada Lovelace')
+    assert.equal(url.searchParams.get('email'), 'ada@example.com')
+    assert.equal(url.searchParams.get('shoot'), null)
+    assert.equal(url.searchParams.get('address'), null)
+  })
+
+  it('clips an overlong address to the same limit the form reads', () => {
+    const address = `${'a'.repeat(BRIEF_ADDRESS_MAX)}EXTRA`
+    const href = briefFormHref({ name: 'Ada', email: 'ada@example.com', propertyAddress: address })
+    const url = new URL(href, 'https://brief.primavisual.io')
+    assert.equal(url.searchParams.get('address'), 'a'.repeat(BRIEF_ADDRESS_MAX))
+  })
+})
+
+describe('brief page prefill', () => {
+  it('reads the query the portal link writes', () => {
+    const href = briefFormHref({
+      name: 'Maya Chen',
+      email: 'maya.chen@example.com',
+      shootDate: '2026-11-18',
+      propertyAddress: '1426 Cortlandt St, Houston, TX 77008',
+    })
+    const url = new URL(href, 'https://brief.primavisual.io')
+    const prefill = readBriefSearchParams({
+      name: url.searchParams.get('name') ?? undefined,
+      email: url.searchParams.get('email') ?? undefined,
+      shoot: url.searchParams.get('shoot') ?? undefined,
+      address: url.searchParams.get('address') ?? undefined,
+    })
+    assert.deepEqual(prefill, {
+      name: 'Maya Chen',
+      email: 'maya.chen@example.com',
+      shoot: '2026-11-18',
+      propertyAddress: '1426 Cortlandt St, Houston, TX 77008',
+    })
+  })
+
+  it('accepts location, property, and property_address, and drops an invalid shoot date', () => {
+    assert.equal(
+      readBriefSearchParams({ location: '12 Oak St', shoot: 'next-week' }).propertyAddress,
+      '12 Oak St',
+    )
+    assert.equal(readBriefSearchParams({ location: '12 Oak St', shoot: 'next-week' }).shoot, '')
+    assert.equal(readBriefSearchParams({ property: '88 Yale St' }).propertyAddress, '88 Yale St')
+    assert.equal(readBriefSearchParams({ property_address: '9 Winter St' }).propertyAddress, '9 Winter St')
+  })
+
+  it('prefers address, uses the first repeated value, and clips long text', () => {
+    const prefill = readBriefSearchParams({
+      name: `${'N'.repeat(150)}`,
+      email: ['maya.chen@example.com', 'other@example.com'],
+      shoot: ['2026-11-18', '2026-12-01'],
+      address: ['1426 Cortlandt St', '88 Yale St'],
+      location: 'should-not-win',
+    })
+    assert.equal(prefill.name, 'N'.repeat(120))
+    assert.equal(prefill.email, 'maya.chen@example.com')
+    assert.equal(prefill.shoot, '2026-11-18')
+    assert.equal(prefill.propertyAddress, '1426 Cortlandt St')
   })
 })
 

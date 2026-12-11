@@ -3,6 +3,7 @@ import { applyDiscoveryLead } from '../hub/leads'
 import type { HubStore } from '../hub/types'
 import { isDiscoveryAppointmentType, normalizeAppointmentType } from './appointment-types'
 import { normalizeEmail as normalizeEmailAddress } from './email'
+import { BRIEF_ADDRESS_MAX } from './links'
 
 export { normalizeEmail } from './email'
 import type {
@@ -25,6 +26,11 @@ export interface IngestEvent {
   phone?: string
   /** Optional. Used when the appointment is a discovery call. */
   company?: string
+  /**
+   * Property address on the booking. Omitted or blank leaves a stored address
+   * in place. Null clears it. The JSON key `property_address` is an alias.
+   */
+  location?: string | null
 }
 
 export interface IngestResult {
@@ -80,6 +86,11 @@ export function parseIngestBody(body: unknown): { ok: true; value: IngestEvent }
   if (record.company !== undefined && record.company !== null && typeof record.company !== 'string') {
     return { ok: false, error: 'company must be a string' }
   }
+  const locationInput = readLocationInput(record.location, 'location')
+  if (!locationInput.ok) return locationInput
+  const addressInput = readLocationInput(record.property_address, 'property_address')
+  if (!addressInput.ok) return addressInput
+  const location = chooseLocation(locationInput, addressInput)
   return {
     ok: true,
     value: {
@@ -93,8 +104,55 @@ export function parseIngestBody(body: unknown): { ok: true; value: IngestEvent }
       raw_subject: typeof record.raw_subject === 'string' ? record.raw_subject : undefined,
       phone: typeof record.phone === 'string' ? record.phone : undefined,
       company: typeof record.company === 'string' ? record.company : undefined,
+      ...(location !== undefined ? { location } : {}),
     },
   }
+}
+
+interface LocationInput {
+  included: boolean
+  value: string | null
+}
+
+/**
+ * A blank string is treated as omitted so a bot that always sends the key
+ * does not wipe an address it does not have. Null is an explicit clear.
+ */
+function readLocationInput(
+  value: unknown,
+  label: string,
+): { ok: true } & LocationInput | { ok: false; error: string } {
+  if (value === undefined) return { ok: true, included: false, value: null }
+  if (value === null) return { ok: true, included: true, value: null }
+  if (typeof value !== 'string') return { ok: false, error: `${label} must be a string` }
+  const trimmed = value.trim()
+  if (!trimmed) return { ok: true, included: false, value: null }
+  return { ok: true, included: true, value: trimmed.slice(0, BRIEF_ADDRESS_MAX) }
+}
+
+function chooseLocation(location: LocationInput, propertyAddress: LocationInput): string | null | undefined {
+  if (location.included && location.value) return location.value
+  if (propertyAddress.included && propertyAddress.value) return propertyAddress.value
+  if (location.included || propertyAddress.included) return null
+  return undefined
+}
+
+/** Trim a stored or patched address. Non-strings, including null, become null. */
+export function normalizeStoredLocation(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim().slice(0, BRIEF_ADDRESS_MAX)
+  return trimmed || null
+}
+
+/**
+ * Undefined and blank mean "not in this event". Null clears a stored address.
+ * A non-empty string is trimmed to the brief address limit.
+ */
+function normalizeEventLocation(value: string | null | undefined): string | null | undefined {
+  if (value === undefined) return undefined
+  if (value === null) return null
+  const stored = normalizeStoredLocation(value)
+  return stored === null ? undefined : stored
 }
 
 function isEmail(value: string): boolean {
@@ -127,7 +185,8 @@ function sameSnapshot(row: AppointmentRecord, next: NewAppointment): boolean {
     row.clientName === next.clientName &&
     row.needsReview === next.needsReview &&
     row.reviewReason === next.reviewReason &&
-    (row.rawSubject ?? null) === (next.rawSubject ?? null)
+    (row.rawSubject ?? null) === (next.rawSubject ?? null) &&
+    (row.location ?? null) === (next.location ?? null)
   )
 }
 
@@ -141,6 +200,7 @@ export async function applyIngestEvent(event: IngestEvent, store: IngestStore): 
   const appointmentType = event.appointment_type.trim()
   const startAt = new Date(event.start).toISOString()
   const acuityId = event.acuity_appointment_id?.trim() || null
+  const location = normalizeEventLocation(event.location)
   const client = await store.findClientByEmail(email)
   const desired = statusFor(event.event)
 
@@ -154,6 +214,7 @@ export async function applyIngestEvent(event: IngestEvent, store: IngestStore): 
     clientEmail: email,
     clientName: event.client_name.trim(),
     rawSubject: event.raw_subject?.trim() || null,
+    ...(location !== undefined ? { location } : {}),
     needsReview: !client,
     reviewReason: client ? null : 'unmatched_client',
   }
@@ -212,7 +273,8 @@ export async function applyIngestEvent(event: IngestEvent, store: IngestStore): 
     if (
       atSlot.status === 'rescheduled' &&
       atSlot.startAt === startAt &&
-      normalizeAppointmentType(atSlot.appointmentType) === normalizeAppointmentType(appointmentType)
+      normalizeAppointmentType(atSlot.appointmentType) === normalizeAppointmentType(appointmentType) &&
+      locationUnchanged(atSlot, draft)
     ) {
       return result('unchanged', atSlot)
     }
@@ -227,6 +289,7 @@ export async function applyIngestEvent(event: IngestEvent, store: IngestStore): 
         needsReview: draft.needsReview,
         reviewReason: draft.reviewReason,
         clientId: draft.clientId,
+        ...locationPatch(draft),
       }),
     )
   }
@@ -245,6 +308,7 @@ export async function applyIngestEvent(event: IngestEvent, store: IngestStore): 
         clientId: draft.clientId ?? movable[0].clientId,
         needsReview: draft.needsReview,
         reviewReason: draft.reviewReason,
+        ...locationPatch(draft),
       }),
     )
   }
@@ -267,7 +331,18 @@ function project(existing: AppointmentRecord, draft: NewAppointment, status: New
     status,
     source: existing.source,
     acuityAppointmentId: existing.acuityAppointmentId,
+    location: draft.location === undefined ? (existing.location ?? null) : draft.location,
   }
+}
+
+function locationUnchanged(existing: AppointmentRecord, draft: NewAppointment): boolean {
+  if (draft.location === undefined) return true
+  return (existing.location ?? null) === draft.location
+}
+
+function locationPatch(draft: NewAppointment): Pick<AppointmentPatch, 'location'> {
+  if (draft.location === undefined) return {}
+  return { location: draft.location }
 }
 
 async function attachClientIfKnown(
@@ -275,15 +350,16 @@ async function attachClientIfKnown(
   existing: AppointmentRecord,
   draft: NewAppointment,
 ): Promise<{ action: 'updated' | 'unchanged'; row: AppointmentRecord }> {
-  if (existing.clientId != null || draft.clientId == null) {
-    return { action: 'unchanged', row: existing }
+  const patch: AppointmentPatch = {}
+  if (existing.clientId == null && draft.clientId != null) {
+    patch.clientId = draft.clientId
+    patch.clientName = draft.clientName
+    patch.needsReview = false
+    patch.reviewReason = null
   }
-  const row = await store.updateAppointment(existing.id, {
-    clientId: draft.clientId,
-    clientName: draft.clientName,
-    needsReview: false,
-    reviewReason: null,
-  })
+  if (!locationUnchanged(existing, draft)) patch.location = draft.location
+  if (Object.keys(patch).length === 0) return { action: 'unchanged', row: existing }
+  const row = await store.updateAppointment(existing.id, patch)
   return { action: 'updated', row }
 }
 
@@ -296,6 +372,7 @@ function patchOf(next: NewAppointment): AppointmentPatch {
     clientEmail: next.clientEmail,
     clientName: next.clientName,
     rawSubject: next.rawSubject,
+    ...(next.location !== undefined ? { location: next.location } : {}),
     needsReview: next.needsReview,
     reviewReason: next.reviewReason,
   }

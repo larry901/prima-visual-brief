@@ -35,6 +35,7 @@ function lead(overrides: Partial<LeadRecord> = {}): LeadRecord {
 }
 
 function appointment(overrides: Partial<AppointmentRecord> = {}): AppointmentRecord {
+  const { location, ...rest } = overrides
   return {
     id: 1,
     clientId: 1,
@@ -48,7 +49,8 @@ function appointment(overrides: Partial<AppointmentRecord> = {}): AppointmentRec
     rawSubject: null,
     needsReview: false,
     reviewReason: null,
-    ...overrides,
+    ...rest,
+    location: location ?? null,
   }
 }
 

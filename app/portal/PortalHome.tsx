@@ -5,7 +5,32 @@ import VideoProgress from './VideoProgress'
 import WrappedPrompt from './wrapped/WrappedPrompt'
 import type { PortalBriefCard } from '@/lib/brief-service'
 import type { VideoProgressItem } from '@/lib/portal/video-progress'
-import { shootsPerMonthLabel, type PortalView } from '@/lib/portal/view'
+import { shootsPerMonthLabel, type PortalAppointmentView, type PortalView } from '@/lib/portal/view'
+
+function ShootBriefLinks({ appointment }: { appointment: PortalAppointmentView }) {
+  if (appointment.needsBrief) {
+    return (
+      <a className="portal-btn portal-btn-link" href={appointment.briefHref}>
+        Fill out brief
+      </a>
+    )
+  }
+  if (!appointment.existingBrief) return null
+  return (
+    <div className="portal-shoot-actions">
+      <a className="portal-btn portal-btn-link" href={`/portal/briefs/${appointment.existingBrief.id}`}>
+        View brief
+      </a>
+      {appointment.existingBrief.editable ? (
+        <a className="portal-text-link" href={`/portal/briefs/${appointment.existingBrief.id}/edit`}>
+          Edit brief
+        </a>
+      ) : (
+        <p className="portal-muted portal-shoot-locked">Locked</p>
+      )}
+    </div>
+  )
+}
 
 export default function PortalHome({
   view,
@@ -81,13 +106,10 @@ export default function PortalHome({
             {view.nextShoot ? (
               <>
                 <p className="portal-shoot-type">{view.nextShoot.type}</p>
+                {view.nextShoot.location && <p className="portal-shoot-where">{view.nextShoot.location}</p>}
                 <p className="portal-shoot-when">{view.nextShoot.label}</p>
                 <Countdown targetIso={view.nextShoot.startAt} />
-                {view.nextShoot.needsBrief && (
-                  <a className="portal-btn portal-btn-link" href={view.nextShoot.briefHref}>
-                    Fill out your brief
-                  </a>
-                )}
+                <ShootBriefLinks appointment={view.nextShoot} />
               </>
             ) : (
               <div className="portal-empty">
@@ -166,14 +188,13 @@ export default function PortalHome({
                   <li key={appointment.id}>
                     <div>
                       <p className="portal-shoot-type">{appointment.type}</p>
+                      {appointment.location && <p className="portal-shoot-where">{appointment.location}</p>}
                       <p>{appointment.label}</p>
                       {view.showPlan && !appointment.countsTowardPlan && (
                         <p className="portal-muted">Doesn&apos;t count toward the monthly shoots.</p>
                       )}
                     </div>
-                    {appointment.needsBrief && (
-                      <a href={appointment.briefHref}>Brief</a>
-                    )}
+                    <ShootBriefLinks appointment={appointment} />
                   </li>
                 ))}
               </ul>
@@ -204,7 +225,7 @@ export default function PortalHome({
                   </a>
                 </div>
                 <p className="portal-muted">
-                  Booking and the brief are separate. After you choose a time, use the button above — it carries your name, email, and the next shoot date when one is already on the calendar.
+                  Booking and the brief are separate. After you choose a time, use the button above — it carries your name, email, and the next shoot date and property address when those are already on the calendar.
                 </p>
               </>
             ) : (

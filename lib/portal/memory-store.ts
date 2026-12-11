@@ -7,7 +7,7 @@ import {
 } from './appointment-types'
 import { DEFAULT_COUNTED_TYPES } from './cycle'
 import { clientOwnsBrief } from '../brief-logic'
-import { normalizeEmail } from './ingest'
+import { normalizeEmail, normalizeStoredLocation } from './ingest'
 import { parseNotionPageId, storedNotionClientId } from './notion-id'
 import { PERSONAL_LINK_DAY_WINDOW_MS } from './personal-link'
 import type { ClientStage } from './video-progress'
@@ -269,6 +269,7 @@ export class MemoryStore implements PortalStore {
     const appointment: AppointmentRecord = {
       id: this.data.seq.appointment++,
       ...row,
+      location: normalizeStoredLocation(row.location),
       createdAt: new Date().toISOString(),
     }
     this.data.appointments.push(appointment)
@@ -279,6 +280,7 @@ export class MemoryStore implements PortalStore {
     const row = this.data.appointments.find((appointment) => appointment.id === id)
     if (!row) throw new Error('Appointment not found')
     Object.assign(row, patch)
+    if (patch.location !== undefined) row.location = normalizeStoredLocation(patch.location)
     return row
   }
 

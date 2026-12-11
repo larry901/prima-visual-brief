@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { MemoryStore } from '../lib/portal/memory-store'
-import { applyIngestEvent, handleAcuityIngest, type IngestEvent } from '../lib/portal/ingest'
+import { applyIngestEvent, handleAcuityIngest, parseIngestBody, type IngestEvent } from '../lib/portal/ingest'
 import type { IngestStore } from '../lib/portal/types'
 
 const START = '2026-11-18T16:00:00.000Z'
@@ -129,6 +129,81 @@ describe('acuity ingest', () => {
     const open = await store.listOpenAppointments('maya.chen@example.com', 'Listing Shoot')
     assert.equal(open.length, 2)
     assert.ok(open.every((row) => row.startAt !== LATER))
+  })
+
+  it('stores a property address and keeps it when a later event omits it', async () => {
+    const store = await roster()
+    const created = await applyIngestEvent(event({ location: '  1426 Cortlandt St  ' }), store)
+    assert.equal(created.action, 'created')
+    assert.equal(store.data.appointments[0].location, '1426 Cortlandt St')
+    const replay = await applyIngestEvent(event({ location: '1426 Cortlandt St' }), store)
+    assert.equal(replay.action, 'unchanged')
+
+    const moved = await applyIngestEvent(event({ event: 'rescheduled', start: LATER }), store)
+    assert.equal(moved.action, 'updated')
+    assert.equal(store.data.appointments[0].location, '1426 Cortlandt St')
+    assert.equal(store.data.appointments[0].startAt, LATER)
+
+    const relocated = await applyIngestEvent(event({ event: 'rescheduled', start: LATER, location: '88 Yale St' }), store)
+    assert.equal(relocated.action, 'updated')
+    assert.equal(store.data.appointments[0].location, '88 Yale St')
+    const samePlace = await applyIngestEvent(event({ event: 'rescheduled', start: LATER, location: '88 Yale St' }), store)
+    assert.equal(samePlace.action, 'unchanged')
+
+    const blank = await applyIngestEvent(event({ location: '   ' }), store)
+    assert.equal(blank.action, 'unchanged')
+    assert.equal(store.data.appointments[0].location, '88 Yale St')
+    assert.equal(store.data.appointments[0].status, 'rescheduled')
+
+    const cleared = await applyIngestEvent(event({ location: null }), store)
+    assert.equal(cleared.action, 'updated')
+    assert.equal(store.data.appointments[0].location, null)
+    assert.equal(store.data.appointments[0].status, 'rescheduled')
+  })
+
+  it('keeps the address when a reschedule email has no acuity id', async () => {
+    const store = await roster()
+    await applyIngestEvent(event({ acuity_appointment_id: undefined, location: '12 Oak St' }), store)
+    const moved = await applyIngestEvent(event({
+      event: 'rescheduled',
+      start: LATER,
+      acuity_appointment_id: undefined,
+    }), store)
+    assert.equal(moved.action, 'updated')
+    assert.equal(store.data.appointments.length, 1)
+    assert.equal(store.data.appointments[0].startAt, LATER)
+    assert.equal(store.data.appointments[0].location, '12 Oak St')
+  })
+
+  it('fills in an address on a repeated new booking and does not wipe it when cancelled', async () => {
+    const store = await roster()
+    await applyIngestEvent(event(), store)
+    const filled = await applyIngestEvent(event({ location: '12 Oak St' }), store)
+    assert.equal(filled.action, 'updated')
+    assert.equal(store.data.appointments[0].location, '12 Oak St')
+    const cancelled = await applyIngestEvent(event({ event: 'cancelled' }), store)
+    assert.equal(cancelled.action, 'updated')
+    assert.equal(store.data.appointments[0].status, 'cancelled')
+    assert.equal(store.data.appointments[0].location, '12 Oak St')
+  })
+
+  it('accepts property_address as the booking location and rejects a non-string', () => {
+    const fromAlias = parseIngestBody({ ...event(), property_address: '  88 Yale St  ' })
+    assert.equal(fromAlias.ok, true)
+    if (fromAlias.ok) assert.equal(fromAlias.value.location, '88 Yale St')
+
+    const locationWins = parseIngestBody({ ...event(), location: '12 Oak St', property_address: '88 Yale St' })
+    assert.equal(locationWins.ok, true)
+    if (locationWins.ok) assert.equal(locationWins.value.location, '12 Oak St')
+
+    const omitted = parseIngestBody(event())
+    assert.equal(omitted.ok, true)
+    if (omitted.ok) assert.equal(omitted.value.location, undefined)
+
+    const badLocation = parseIngestBody({ ...event(), location: 12 })
+    assert.equal(badLocation.ok, false)
+    const badAddress = parseIngestBody({ ...event(), property_address: { street: '12 Oak' } })
+    assert.equal(badAddress.ok, false)
   })
 
   it('matches a natural-key replay of a new booking', async () => {
@@ -305,6 +380,17 @@ describe('POST /api/ingest/acuity', () => {
     const missingStart = await post({ event: 'new', client_email: 'a@example.com', client_name: 'A', appointment_type: 'Listing Shoot' }, `Bearer ${token}`)
     assert.equal(badJson.status, 400)
     assert.equal(missingStart.status, 400)
+  })
+
+  it('stores property_address from the POST body', async () => {
+    const store = await roster()
+    const response = await post({ ...event(), property_address: '12 Oak St' }, `Bearer ${token}`, store)
+    assert.equal(response.status, 200)
+    assert.equal(response.json.action, 'created')
+    assert.equal(store.data.appointments[0].location, '12 Oak St')
+    const rejected = await post({ ...event(), location: 12 }, `Bearer ${token}`, store)
+    assert.equal(rejected.status, 400)
+    assert.equal(store.data.appointments.length, 1)
   })
 
   it('accepts a valid event and returns the upsert result', async () => {
