@@ -13,6 +13,7 @@ import {
   sanitizeVideoDetails,
   scriptPhotoUploadPath,
   scriptPhotosForApi,
+  type SanitizedVideoDetail,
   sniffImageType,
 } from '../lib/script-photos'
 
@@ -22,6 +23,12 @@ const photo = {
   pathname: 'briefs/script-references/kitchen-a1b2c3.jpg',
   name: 'Kitchen',
   contentType: 'image/jpeg' as const,
+}
+
+function singleDetail(details: { [type: string]: SanitizedVideoDetail | SanitizedVideoDetail[] }, type: string): SanitizedVideoDetail {
+  const value = details[type]
+  if (!value || Array.isArray(value)) throw new Error(`expected one detail for ${type}`)
+  return value
 }
 
 function numberedPhoto(index: number) {
@@ -85,7 +92,7 @@ describe('saving script photos on a brief', () => {
     const before = { 'Listing Tour': { highlights: 'Oak floors', script: 'Slow pan' } }
     const sanitized = sanitizeVideoDetails(before)
     assert.equal(JSON.stringify(sanitized), JSON.stringify(before))
-    assert.equal('scriptPhotos' in sanitized['Listing Tour'], false)
+    assert.equal('scriptPhotos' in singleDetail(sanitized, 'Listing Tour'), false)
     assert.deepEqual(
       changedBriefFields({ video_details: JSON.stringify(before) }, { video_details: JSON.stringify(sanitized) }),
       [],
@@ -106,7 +113,7 @@ describe('saving script photos on a brief', () => {
     const withPhotos = sanitizeVideoDetails({
       'Listing Tour': { script: 'Slow pan', scriptPhotos: [photo, { url: 'not a url', name: 'nope' }] },
     })
-    assert.deepEqual(withPhotos['Listing Tour'].scriptPhotos, [photo])
+    assert.deepEqual(singleDetail(withPhotos, 'Listing Tour').scriptPhotos, [photo])
     assert.deepEqual(changedBriefFields(
       { video_details: '{"Listing Tour":{"script":"Slow pan"}}' },
       { video_details: JSON.stringify(withPhotos) },
@@ -119,6 +126,37 @@ describe('saving script photos on a brief', () => {
     assert.deepEqual(droppedScriptPhotoUrls(JSON.stringify(before), JSON.stringify(after)), [numberedPhoto(2).url])
     assert.deepEqual(droppedScriptPhotoUrls(JSON.stringify(before), JSON.stringify(before)), [])
     assert.deepEqual(droppedScriptPhotoUrls('{"Listing Tour":{"script":"Hi"}}', '{"Listing Tour":{"script":"Hi"}}'), [])
+  })
+
+  it('keeps a photo on each video when one type has several videos', () => {
+    const second = numberedPhoto(2)
+    const stored = {
+      'Listing Tour': [
+        { script: 'First pass', scriptPhotos: [photo] },
+        { script: 'Second pass', scriptPhotos: [second, { url: 'https://evil.example/a.jpg', name: 'nope' }] },
+      ],
+    }
+    const sanitized = sanitizeVideoDetails(stored)
+    const tours = sanitized['Listing Tour']
+    assert.ok(Array.isArray(tours))
+    assert.equal(tours.length, 2)
+    assert.deepEqual(tours[0].scriptPhotos, [photo])
+    assert.deepEqual(tours[1].scriptPhotos, [second])
+    assert.deepEqual(scriptPhotosForApi(JSON.stringify(stored)), {
+      'Listing Tour #1': [{ url: photoUrl, name: 'Kitchen' }],
+      'Listing Tour #2': [{ url: second.url, name: 'Shot 2' }],
+    })
+    const removedSecond = {
+      'Listing Tour': [
+        { script: 'First pass', scriptPhotos: [photo] },
+        { script: 'Second pass' },
+      ],
+    }
+    assert.deepEqual(
+      droppedScriptPhotoUrls(JSON.stringify(stored), JSON.stringify(removedSecond)),
+      [second.url],
+    )
+    assert.deepEqual(droppedScriptPhotoUrls(JSON.stringify(stored), JSON.stringify(stored)), [])
   })
 })
 

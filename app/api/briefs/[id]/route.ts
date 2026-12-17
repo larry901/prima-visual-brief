@@ -7,6 +7,7 @@ import { droppedScriptPhotoUrls, sanitizeVideoDetails } from '@/lib/script-photo
 import { readPortalClient } from '@/lib/portal/session'
 import { getPortalStore } from '@/lib/portal/store'
 import { hashToken } from '@/lib/portal/tokens'
+import { persistVideoDetails } from '@/lib/video-details'
 import { parseVideoSelection } from '@/lib/video-quantities'
 import type { VideoDetail } from '@/lib/db'
 
@@ -42,7 +43,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       return NextResponse.json({ error: selection.error }, { status: 400 })
     }
 
-    const details = sanitizeVideoDetails(body.videoDetails)
+    const details = persistVideoDetails(
+      sanitizeVideoDetails(body.videoDetails),
+      selection.value.videoTypes,
+      selection.value.videoQuantities,
+    )
     const next = {
       agent_name: agentName,
       property_address: propertyAddress,
@@ -68,7 +73,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     await deleteUnreferencedScriptPhotos(removedPhotos)
 
     if (changedFields.length > 0) {
-      const details = JSON.parse(updated.video_details || '{}') as Record<string, VideoDetail>
+      const details = JSON.parse(updated.video_details || '{}') as Record<string, VideoDetail | VideoDetail[]>
       sendBriefEmail({
         updated: true,
         changedFields,

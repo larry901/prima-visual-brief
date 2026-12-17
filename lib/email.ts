@@ -1,7 +1,8 @@
 import { Resend } from 'resend'
 import { VideoDetail } from './db'
 import { scriptPhotosFromDetail } from './script-photos'
-import { videoTypeLabel, type VideoQuantityMap } from './video-quantities'
+import { videoSectionsForType } from './video-details'
+import { type VideoQuantityMap } from './video-quantities'
 
 function escapeHtml(value: string): string {
   return value
@@ -38,7 +39,8 @@ interface BriefEmailData {
   videoTypes: string[]
   /** Omitted on older sends. Missing types read as quantity 1. */
   videoQuantities?: VideoQuantityMap | null
-  videoDetails: Record<string, VideoDetail>
+  /** One detail per type, or an array of details when each video was filled in on its own. */
+  videoDetails: Record<string, Partial<VideoDetail> | Partial<VideoDetail>[]>
   driveLink?: string
   assetNotes?: string
   fileNames: string[]
@@ -47,10 +49,12 @@ interface BriefEmailData {
 }
 
 export function buildBriefEmailHtml(data: BriefEmailData): string {
-  const videoSections = data.videoTypes.map((type) => {
-    const detail = data.videoDetails[type] || ({} as Partial<VideoDetail>)
-    const title = escapeHtml(videoTypeLabel(type, data.videoQuantities))
-    return `
+  const videoSections = data.videoTypes.flatMap((type) => {
+    const sections = videoSectionsForType(type, data.videoDetails[type], data.videoQuantities)
+    return sections.map((section) => {
+      const detail = section.detail as Partial<VideoDetail>
+      const title = escapeHtml(section.label)
+      return `
       <div style="margin-bottom: 24px; padding: 16px; background: #f9f9f9; border-radius: 8px;">
         <h3 style="margin: 0 0 12px; color: #1A1A1A; font-size: 16px;">${title}</h3>
         ${detail.highlights ? `<p><strong>Highlights:</strong> ${detail.highlights}</p>` : ''}
@@ -68,6 +72,7 @@ export function buildBriefEmailHtml(data: BriefEmailData): string {
         ${referencePhotosHtml(detail)}
       </div>
     `
+    })
   }).join('')
 
   const html = `

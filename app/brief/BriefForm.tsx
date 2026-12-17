@@ -1,7 +1,8 @@
 'use client'
 import { useCallback, useState } from 'react'
 import VideoSection, { VideoDetailState } from './VideoSection'
-import { MAX_VIDEO_QUANTITY, quantityFor, videoTypeLabel, type VideoQuantityMap } from '@/lib/video-quantities'
+import { initialDetailSlots, videoDetailsForSave } from '@/lib/video-details'
+import { MAX_VIDEO_QUANTITY, quantityFor, videoInstanceLabel, type VideoQuantityMap } from '@/lib/video-quantities'
 
 const VIDEO_TYPES = [
   'Listing Tour',
@@ -21,6 +22,23 @@ const defaultVideoDetail = (): VideoDetailState => ({
   script: '',
   scriptPhotos: [],
 })
+
+function detailFromStored(raw: unknown): VideoDetailState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaultVideoDetail()
+  const record = raw as Partial<VideoDetailState>
+  if (Object.keys(record).length === 0) return defaultVideoDetail()
+  return raw as VideoDetailState
+}
+
+function detailSlotsFromPrefill(prefill?: {
+  videoTypes?: string[]
+  videoQuantities?: VideoQuantityMap
+  videoDetails?: unknown
+}): Record<string, VideoDetailState[]> {
+  const types = prefill?.videoTypes ?? []
+  const slots = initialDetailSlots(prefill?.videoDetails, types, prefill?.videoQuantities)
+  return Object.fromEntries(Object.entries(slots).map(([type, items]) => [type, items.map(detailFromStored)]))
+}
 
 export default function BriefForm({
   initialAgentName = '',
@@ -46,7 +64,7 @@ export default function BriefForm({
     accessNotes?: string
     videoTypes?: string[]
     videoQuantities?: VideoQuantityMap
-    videoDetails?: Record<string, VideoDetailState>
+    videoDetails?: unknown
     driveLink?: string
     assetNotes?: string
   }
@@ -69,7 +87,9 @@ export default function BriefForm({
   const [videoQuantities, setVideoQuantities] = useState<VideoQuantityMap>(() =>
     Object.fromEntries((prefill?.videoTypes ?? []).map((type) => [type, quantityFor(type, prefill?.videoQuantities)])),
   )
-  const [videoDetails, setVideoDetails] = useState<Record<string, VideoDetailState>>(prefill?.videoDetails ?? {})
+  const [videoDetails, setVideoDetails] = useState<Record<string, VideoDetailState[]>>(() =>
+    detailSlotsFromPrefill(prefill),
+  )
   const [driveLink, setDriveLink] = useState(prefill?.driveLink ?? '')
   const [assetNotes, setAssetNotes] = useState(prefill?.assetNotes ?? '')
   const [uploadingTypes, setUploadingTypes] = useState<Record<string, boolean>>({})
@@ -98,9 +118,10 @@ export default function BriefForm({
     } else {
       setSelectedVideoTypes([...selectedVideoTypes, type])
       setVideoQuantities((current) => ({ ...current, [type]: 1 }))
-      if (!videoDetails[type]) {
-        setVideoDetails({ ...videoDetails, [type]: defaultVideoDetail() })
-      }
+      setVideoDetails((current) => {
+        if (current[type]?.length) return current
+        return { ...current, [type]: [defaultVideoDetail()] }
+      })
     }
   }
 
@@ -108,10 +129,23 @@ export default function BriefForm({
     if (!selectedVideoTypes.includes(type)) return
     const count = Math.min(MAX_VIDEO_QUANTITY, Math.max(1, next))
     setVideoQuantities((current) => ({ ...current, [type]: count }))
+    setVideoDetails((current) => {
+      const existing = current[type] ?? []
+      if (existing.length >= count) return current
+      return {
+        ...current,
+        [type]: [...existing, ...Array.from({ length: count - existing.length }, defaultVideoDetail)],
+      }
+    })
   }
 
-  const updateVideoDetail = (type: string, detail: VideoDetailState) => {
-    setVideoDetails({ ...videoDetails, [type]: detail })
+  const updateVideoDetail = (type: string, index: number, detail: VideoDetailState) => {
+    setVideoDetails((current) => {
+      const slots = [...(current[type] ?? [])]
+      while (slots.length <= index) slots.push(defaultVideoDetail())
+      slots[index] = detail
+      return { ...current, [type]: slots }
+    })
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -148,7 +182,7 @@ export default function BriefForm({
           videoQuantities: Object.fromEntries(
             selectedVideoTypes.map((type) => [type, quantityFor(type, videoQuantities)]),
           ),
-          videoDetails,
+          videoDetails: videoDetailsForSave(videoDetails, selectedVideoTypes, videoQuantities),
           driveLink,
           assetNotes,
           clientEmail: email,
@@ -397,21 +431,29 @@ export default function BriefForm({
               </div>
             </div>
 
-            {selectedVideoTypes.map((type) => (
-              <div key={type} className="card overflow-hidden">
-                <div className="px-6 py-4 border-b border-brand-border bg-gray-50">
-                  <h3 className="font-display text-lg font-medium">{videoTypeLabel(type, videoQuantities)}</h3>
-                </div>
-                <div className="p-6">
-                  <VideoSection
-                    type={type}
-                    detail={videoDetails[type] || defaultVideoDetail()}
-                    onChange={(d) => updateVideoDetail(type, d)}
-                    onPhotoUploading={(uploading) => markPhotoUpload(type, uploading)}
-                  />
-                </div>
-              </div>
-            ))}
+            {selectedVideoTypes.flatMap((type) => {
+              const count = quantityFor(type, videoQuantities)
+              const slots = videoDetails[type] ?? []
+              return Array.from({ length: count }, (_, index) => {
+                const label = videoInstanceLabel(type, index, count)
+                const uploadKey = `${type}#${index}`
+                return (
+                  <div key={uploadKey} className="card overflow-hidden" data-video-card={label}>
+                    <div className="px-6 py-4 border-b border-brand-border bg-gray-50">
+                      <h3 className="font-display text-lg font-medium">{label}</h3>
+                    </div>
+                    <div className="p-6">
+                      <VideoSection
+                        type={label}
+                        detail={slots[index] || defaultVideoDetail()}
+                        onChange={(detail) => updateVideoDetail(type, index, detail)}
+                        onPhotoUploading={(uploading) => markPhotoUpload(uploadKey, uploading)}
+                      />
+                    </div>
+                  </div>
+                )
+              })
+            })}
           </section>
 
           {/* Section 4: Files & Assets */}

@@ -12,7 +12,8 @@ import DashboardNav from '@/app/dashboard/DashboardNav'
 import CopyForNotion from '@/app/dashboard/CopyForNotion'
 import ScriptPhotoGallery from '@/components/ScriptPhotoGallery'
 import { scriptPhotosFromDetail } from '@/lib/script-photos'
-import { readVideoQuantities, videoTypeLabel } from '@/lib/video-quantities'
+import { videoSectionsForBrief } from '@/lib/video-details'
+import { readVideoQuantities } from '@/lib/video-quantities'
 
 function formatDate(dateStr: string) {
   return new Date(dateStr).toLocaleDateString('en-US', {
@@ -45,7 +46,8 @@ export default async function BriefDetailPage({ params }: { params: { id: string
 
   const videoTypes: string[] = JSON.parse(brief.video_types || '[]')
   const videoQuantities = readVideoQuantities(brief.video_quantities)
-  const videoDetails: Record<string, VideoDetail> = JSON.parse(brief.video_details || '{}')
+  const videoDetails = JSON.parse(brief.video_details || '{}') as Record<string, VideoDetail | VideoDetail[]>
+  const videoSections = videoSectionsForBrief(videoTypes, videoDetails, videoQuantities)
   const filePaths: string[] = JSON.parse(brief.file_paths || '[]')
 
   return (
@@ -157,14 +159,14 @@ export default async function BriefDetailPage({ params }: { params: { id: string
         {videoTypes.length > 0 && (
           <section className="space-y-6">
             <div className="section-label px-0">Video Sections</div>
-            {videoTypes.map((type) => {
-              const detail = videoDetails[type] || ({} as Partial<VideoDetail>)
+            {videoSections.map((section) => {
+              const detail = section.detail as Partial<VideoDetail>
               const tracks = detail.selectedTracks || []
               const photos = scriptPhotosFromDetail(detail)
               return (
-                <div key={type} className="card overflow-hidden">
+                <div key={section.key} className="card overflow-hidden">
                   <div className="px-6 py-4 border-b border-brand-border bg-gray-50 flex items-center justify-between gap-3">
-                    <h3 className="font-display text-lg font-medium">{videoTypeLabel(type, videoQuantities)}</h3>
+                    <h3 className="font-display text-lg font-medium">{section.label}</h3>
                     <CopyForNotion
                       agentName={brief.agent_name}
                       propertyAddress={brief.property_address}
@@ -175,7 +177,8 @@ export default async function BriefDetailPage({ params }: { params: { id: string
                       videoDetails={videoDetails}
                       driveLink={brief.drive_link}
                       assetNotes={brief.asset_notes}
-                      videoType={type}
+                      videoType={section.type}
+                      videoIndex={section.index ?? undefined}
                       variant="compact"
                     />
                   </div>

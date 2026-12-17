@@ -45,7 +45,7 @@ export default function VideoSection({ type, detail, onChange, onPhotoUploading 
         </p>
         <textarea
           required
-          value={detail.script}
+          value={detail.script ?? ''}
           onChange={(e) => update('script', e.target.value)}
           rows={9}
           placeholder={`Tell us everything you can picture for this video. For example:
@@ -67,7 +67,7 @@ export default function VideoSection({ type, detail, onChange, onPhotoUploading 
       <div>
         <label className="block text-sm font-medium mb-1.5">Important features to highlight</label>
         <textarea
-          value={detail.highlights}
+          value={detail.highlights ?? ''}
           onChange={(e) => update('highlights', e.target.value)}
           rows={3}
           placeholder="e.g. Open-concept kitchen, floor-to-ceiling windows, backyard pool..."
@@ -78,7 +78,7 @@ export default function VideoSection({ type, detail, onChange, onPhotoUploading 
         <label className="block text-sm font-medium mb-1.5">What to avoid or downplay</label>
         <input
           type="text"
-          value={detail.avoid}
+          value={detail.avoid ?? ''}
           onChange={(e) => update('avoid', e.target.value)}
           placeholder="e.g. Neighbor's fence, small guest bathroom..."
           className="input"
@@ -89,7 +89,7 @@ export default function VideoSection({ type, detail, onChange, onPhotoUploading 
       <div>
         <label className="block text-sm font-medium mb-2">Reference songs</label>
         <SuggestedSongs
-          selected={detail.selectedTracks}
+          selected={detail.selectedTracks ?? []}
           onChange={(v) => update('selectedTracks', v)}
         />
       </div>
@@ -97,7 +97,7 @@ export default function VideoSection({ type, detail, onChange, onPhotoUploading 
         <label className="block text-sm font-medium mb-1.5">Reference artist or song (not in the list above?)</label>
         <input
           type="text"
-          value={detail.referenceArtist}
+          value={detail.referenceArtist ?? ''}
           onChange={(e) => update('referenceArtist', e.target.value)}
           placeholder="e.g. Hans Zimmer, Norah Jones, 'Put It All on Me' by Ed Sheeran..."
           className="input"
@@ -107,15 +107,15 @@ export default function VideoSection({ type, detail, onChange, onPhotoUploading 
       <div>
         <label className="block text-sm font-medium mb-1.5">Inspiration links</label>
         <InspirationLinks
-          links={detail.inspirationLinks}
+          links={detail.inspirationLinks ?? []}
           onChange={(v) => update('inspirationLinks', v)}
         />
       </div>
-      {detail.inspirationLinks.length > 0 && (
+      {(detail.inspirationLinks ?? []).length > 0 && (
         <div>
           <label className="block text-sm font-medium mb-1.5">What do you love about these examples?</label>
           <textarea
-            value={detail.inspirationThoughts}
+            value={detail.inspirationThoughts ?? ''}
             onChange={(e) => update('inspirationThoughts', e.target.value)}
             rows={2}
             placeholder="e.g. Love the pacing, the way it transitions between rooms..."

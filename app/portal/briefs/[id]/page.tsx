@@ -9,7 +9,7 @@ import { changedBriefFields } from '@/lib/brief-logic'
 import type { BriefRow } from '@/lib/db'
 import ScriptPhotoGallery from '@/components/ScriptPhotoGallery'
 import { scriptPhotosFromDetail } from '@/lib/script-photos'
-import { videoTypeLabel } from '@/lib/video-quantities'
+import { videoSectionsForBrief } from '@/lib/video-details'
 
 export const dynamic = 'force-dynamic'
 
@@ -57,14 +57,15 @@ export default async function PortalBriefPage({ params }: { params: { id: string
           <section className="portal-block">
             <h2>Videos</h2>
             <ul className="portal-brief-list">
-              {details.videoTypes.map((type) => {
-                const detail = details.videoDetails[type]
-                const photos = scriptPhotosFromDetail(detail)
+              {videoSectionsForBrief(details.videoTypes, details.videoDetails, details.videoQuantities).map((section) => {
+                const highlights = typeof section.detail.highlights === 'string' ? section.detail.highlights : ''
+                const script = typeof section.detail.script === 'string' ? section.detail.script : ''
+                const photos = scriptPhotosFromDetail(section.detail)
                 return (
-                  <li key={type} className="portal-brief-card">
-                    <p className="portal-film-label">{videoTypeLabel(type, details.videoQuantities)}</p>
-                    {detail?.highlights && <p>{detail.highlights}</p>}
-                    {detail?.script && <p>{detail.script}</p>}
+                  <li key={section.key} className="portal-brief-card">
+                    <p className="portal-film-label">{section.label}</p>
+                    {highlights && <p>{highlights}</p>}
+                    {script && <p>{script}</p>}
                     {photos.length > 0 ? <ScriptPhotoGallery photos={photos} /> : null}
                   </li>
                 )
