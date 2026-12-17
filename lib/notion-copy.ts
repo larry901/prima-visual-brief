@@ -1,5 +1,6 @@
 import { markdownAlt, scriptPhotosFromDetail } from './script-photos'
-import { videoTypeLabel, type VideoQuantityMap } from './video-quantities'
+import { videoSectionsForBrief, videoSectionsForType, type VideoSectionView } from './video-details'
+import { type VideoQuantityMap } from './video-quantities'
 
 interface TrackRef {
   name?: string
@@ -26,11 +27,14 @@ export interface NotionCopyInput {
   videoTypes: string[]
   /** Omitted on older briefs. Missing types read as quantity 1. */
   videoQuantities?: VideoQuantityMap | null
-  videoDetails: Record<string, NotionVideoDetail>
+  /** One detail per type, or an array of details when each video was filled in on its own. */
+  videoDetails: Record<string, NotionVideoDetail | NotionVideoDetail[]>
   driveLink: string | null
   assetNotes: string | null
-  /** When set, copy only this video section plus shoot context. */
+  /** When set, copy only this video type plus shoot context. */
   videoType?: string
+  /** Which video of `videoType` to copy when that type has its own details per video. */
+  videoIndex?: number
 }
 
 function fmtDate(dateStr: string) {
@@ -41,7 +45,8 @@ function fmtDate(dateStr: string) {
   })
 }
 
-function appendVideoBlock(out: string[], type: string, d: NotionVideoDetail, asHeading: boolean) {
+function appendVideoBlock(out: string[], type: string, detail: Record<string, unknown>, asHeading: boolean) {
+  const d = detail as NotionVideoDetail
   if (asHeading) {
     out.push(`## ${type}`)
     out.push('')
@@ -95,20 +100,33 @@ function appendFilesBlock(out: string[], driveLink: string | null, assetNotes: s
   out.push('')
 }
 
+function sectionsForCopy(
+  type: string,
+  stored: unknown,
+  quantities: VideoQuantityMap | null | undefined,
+  videoIndex: number | undefined,
+): VideoSectionView[] {
+  const sections = videoSectionsForType(type, stored, quantities)
+  if (videoIndex == null) return sections
+  const picked = sections.filter((section) => section.index === videoIndex)
+  return picked.length > 0 ? picked : sections
+}
+
 /** Markdown ops pastes onto a Notion edit page. Image lines are public Blob URLs. */
 export function buildNotionMarkdown(props: NotionCopyInput): string {
   const out: string[] = []
 
   if (props.videoType) {
-    const detail = props.videoDetails[props.videoType] || {}
-    const label = videoTypeLabel(props.videoType, props.videoQuantities)
+    const blocks = sectionsForCopy(props.videoType, props.videoDetails[props.videoType], props.videoQuantities, props.videoIndex)
+    const label = blocks.length === 1 ? blocks[0].label : props.videoType
     out.push(`# ${label} — ${props.propertyAddress}`)
     out.push('')
     out.push(`**Agent:** ${props.agentName}`)
     out.push(`**Property:** ${props.propertyAddress}`)
     out.push(`**Shoot date:** ${fmtDate(props.shootDate)}`)
     out.push('')
-    appendVideoBlock(out, label, detail, false)
+    if (blocks.length === 1) appendVideoBlock(out, label, blocks[0].detail, false)
+    else for (const block of blocks) appendVideoBlock(out, block.label, block.detail, true)
     appendFilesBlock(out, props.driveLink, props.assetNotes)
   } else {
     out.push(`# ${props.agentName} — ${props.propertyAddress}`)
@@ -117,9 +135,8 @@ export function buildNotionMarkdown(props: NotionCopyInput): string {
     out.push(`**Shoot date:** ${fmtDate(props.shootDate)}`)
     out.push(`**Submitted:** ${fmtDate(props.submittedAt)}`)
     out.push('')
-    for (const type of props.videoTypes) {
-      const detail = props.videoDetails[type] || {}
-      appendVideoBlock(out, videoTypeLabel(type, props.videoQuantities), detail, true)
+    for (const section of videoSectionsForBrief(props.videoTypes, props.videoDetails, props.videoQuantities)) {
+      appendVideoBlock(out, section.label, section.detail, true)
     }
     appendFilesBlock(out, props.driveLink, props.assetNotes)
   }

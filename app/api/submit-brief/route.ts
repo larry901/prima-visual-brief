@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sendBriefEmail } from '@/lib/email'
 import { sanitizeVideoDetails } from '@/lib/script-photos'
+import { persistVideoDetails } from '@/lib/video-details'
 import { parseVideoSelection } from '@/lib/video-quantities'
 import { readPortalClient } from '@/lib/portal/session'
 import { getPortalStore } from '@/lib/portal/store'
@@ -49,7 +50,11 @@ export async function POST(req: NextRequest) {
     const submittedEmail = emailOrNull(clientEmail)
     const clientEmailStored = sessionClient?.email ?? submittedEmail
     const editToken = newToken()
-    const details = sanitizeVideoDetails(videoDetails)
+    const details = persistVideoDetails(
+      sanitizeVideoDetails(videoDetails),
+      selection.value.videoTypes,
+      selection.value.videoQuantities,
+    )
 
     const brief = await store.createBriefRecord({
       client_name: clientEmailStored ?? '',
@@ -82,7 +87,7 @@ export async function POST(req: NextRequest) {
       accessNotes,
       videoTypes: selection.value.videoTypes,
       videoQuantities: selection.value.videoQuantities,
-      videoDetails: details as unknown as Record<string, VideoDetail>,
+      videoDetails: details as unknown as Record<string, VideoDetail | VideoDetail[]>,
       driveLink,
       assetNotes,
       fileNames: [],

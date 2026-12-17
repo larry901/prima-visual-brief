@@ -39,7 +39,7 @@ export default function CopyForNotion(props: CopyForNotionProps) {
       className={className}
       aria-label={
         props.videoType
-          ? `Copy ${props.videoType} as Notion-friendly markdown`
+          ? `Copy ${props.videoIndex == null ? props.videoType : `${props.videoType} #${props.videoIndex + 1}`} as Notion-friendly markdown`
           : 'Copy entire brief as Notion-friendly markdown'
       }
     >

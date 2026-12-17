@@ -1,3 +1,5 @@
+import { MAX_VIDEO_QUANTITY } from './video-quantities'
+
 /** Reference photos attached to one video section's script. */
 
 export const SCRIPT_PHOTO_LIMIT = 8
@@ -161,30 +163,49 @@ export function sanitizeScriptPhotos(input: unknown): ScriptPhoto[] {
   return photos
 }
 
+export type SanitizedVideoDetail = Record<string, unknown>
+
+/** One detail object per type, or an array of one object per video of that type. */
+export type SanitizedVideoDetails = Record<string, SanitizedVideoDetail | SanitizedVideoDetail[]>
+
 export function scriptPhotosFromDetail(detail: unknown): ScriptPhoto[] {
-  if (!detail || typeof detail !== 'object') return []
+  if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return []
   return sanitizeScriptPhotos((detail as { scriptPhotos?: unknown }).scriptPhotos)
+}
+
+function sanitizeOneDetail(detail: unknown): SanitizedVideoDetail | null {
+  if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return null
+  const copy: SanitizedVideoDetail = { ...(detail as SanitizedVideoDetail) }
+  const photos = sanitizeScriptPhotos(copy.scriptPhotos)
+  if (photos.length === 0) {
+    if ('scriptPhotos' in copy) delete copy.scriptPhotos
+  } else if (!samePhotos(copy.scriptPhotos, photos)) {
+    copy.scriptPhotos = photos
+  }
+  return copy
 }
 
 /**
  * Keep every existing video-section field. Photos are optional.
  * A brief saved before photos existed round-trips without a new key.
+ * A value may be one detail object, or an array of detail objects when a type has several videos.
  */
-export function sanitizeVideoDetails(input: unknown): Record<string, Record<string, unknown>> {
+export function sanitizeVideoDetails(input: unknown): SanitizedVideoDetails {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return {}
-  const out: Record<string, Record<string, unknown>> = {}
+  const out: SanitizedVideoDetails = {}
   for (const [type, detail] of Object.entries(input as Record<string, unknown>)) {
     if (!type || type === '__proto__' || type === 'constructor' || type === 'prototype') continue
     if (type.length > 200) continue
-    if (!detail || typeof detail !== 'object' || Array.isArray(detail)) continue
-    const copy: Record<string, unknown> = { ...(detail as Record<string, unknown>) }
-    const photos = sanitizeScriptPhotos(copy.scriptPhotos)
-    if (photos.length === 0) {
-      if ('scriptPhotos' in copy) delete copy.scriptPhotos
-    } else if (!samePhotos(copy.scriptPhotos, photos)) {
-      copy.scriptPhotos = photos
+    if (Array.isArray(detail)) {
+      const items: SanitizedVideoDetail[] = []
+      for (const item of detail.slice(0, MAX_VIDEO_QUANTITY)) {
+        items.push(sanitizeOneDetail(item) ?? {})
+      }
+      out[type] = items
+      continue
     }
-    out[type] = copy
+    const one = sanitizeOneDetail(detail)
+    if (one) out[type] = one
   }
   return out
 }
@@ -201,12 +222,22 @@ function detailsObject(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-export function scriptPhotoUrlsFromDetails(value: unknown): string[] {
+function eachDetail(value: unknown, visit: (detail: unknown) => void): void {
   const details = detailsObject(value)
-  const urls: string[] = []
-  for (const detail of Object.values(details)) {
-    for (const photo of scriptPhotosFromDetail(detail)) urls.push(photo.url)
+  for (const entry of Object.values(details)) {
+    if (Array.isArray(entry)) {
+      for (const item of entry) visit(item)
+    } else {
+      visit(entry)
+    }
   }
+}
+
+export function scriptPhotoUrlsFromDetails(value: unknown): string[] {
+  const urls: string[] = []
+  eachDetail(value, (detail) => {
+    for (const photo of scriptPhotosFromDetail(detail)) urls.push(photo.url)
+  })
   return urls
 }
 
@@ -220,6 +251,16 @@ export function scriptPhotosForApi(videoDetailsJson: string): Record<string, { u
   const clean = sanitizeVideoDetails(detailsObject(videoDetailsJson))
   const out: Record<string, { url: string; name: string }[]> = {}
   for (const [type, detail] of Object.entries(clean)) {
+    if (Array.isArray(detail)) {
+      const many = detail.length > 1
+      detail.forEach((item, index) => {
+        const photos = scriptPhotosFromDetail(item)
+        if (photos.length === 0) return
+        const key = many ? `${type} #${index + 1}` : type
+        out[key] = photos.map((photo) => ({ url: photo.url, name: photo.name }))
+      })
+      continue
+    }
     const photos = scriptPhotosFromDetail(detail)
     if (photos.length > 0) out[type] = photos.map((photo) => ({ url: photo.url, name: photo.name }))
   }

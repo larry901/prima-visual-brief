@@ -127,7 +127,7 @@ Script screenshots are stored in a public Vercel Blob store so each photo has a 
 3. When connecting, add the read-write token. Client uploads need `BLOB_READ_WRITE_TOKEN` (OIDC alone cannot mint the browser upload token).
 4. Redeploy. For local uploads, pull env into `.env.local`. Do not commit the token.
 
-`GET /api/dashboard/briefs/:id` returns `scriptPhotos`, a map of video type to `{ url, name }`, plus the same urls inside `brief.video_details`. Copy for Notion includes each photo as a markdown image.
+`GET /api/dashboard/briefs/:id` returns `scriptPhotos`, a map of video section to `{ url, name }`, plus the same urls inside `brief.video_details`. One video keeps the type name (`Listing Tour`). When that type stores a separate detail for each video, the keys are `Listing Tour #1`, `Listing Tour #2`, and so on. Copy for Notion includes each photo as a markdown image.
 
 ## Client portal
 

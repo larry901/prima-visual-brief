@@ -18,7 +18,8 @@ import { ensureDemoSeed } from '@/lib/portal/seed'
 import { getPortalStore } from '@/lib/portal/store'
 import ScriptPhotoGallery from '@/components/ScriptPhotoGallery'
 import { scriptPhotosFromDetail } from '@/lib/script-photos'
-import { readVideoQuantities, videoTypeLabel } from '@/lib/video-quantities'
+import { videoSectionsForBrief } from '@/lib/video-details'
+import { readVideoQuantities } from '@/lib/video-quantities'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,16 +30,6 @@ function readStringList(value: string): string[] {
     return parsed.filter((item): item is string => typeof item === 'string')
   } catch {
     return []
-  }
-}
-
-function readVideoDetails(value: string): Record<string, Partial<VideoDetail>> {
-  try {
-    const parsed = JSON.parse(value) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    return parsed as Record<string, Partial<VideoDetail>>
-  } catch {
-    return {}
   }
 }
 
@@ -97,7 +88,7 @@ export default async function HubBriefPage({ params }: { params: { id: string } 
   const status = briefEditStatus(pageId, board.edits, notion)
   const videoTypes = readStringList(brief.video_types)
   const videoQuantities = readVideoQuantities(brief.video_quantities)
-  const videoDetails = readVideoDetails(brief.video_details)
+  const videoSections = videoSectionsForBrief(videoTypes, brief.video_details, videoQuantities)
   const filePaths = readStringList(brief.file_paths)
   const driveHref = safeHref(brief.drive_link)
 
@@ -178,8 +169,8 @@ export default async function HubBriefPage({ params }: { params: { id: string } 
       {videoTypes.length > 0 ? (
         <section className="hub-stack" aria-labelledby="video-sections">
           <h2 id="video-sections">Video sections</h2>
-          {videoTypes.map((type) => (
-            <VideoBlock key={type} type={videoTypeLabel(type, videoQuantities)} detail={videoDetails[type] ?? {}} />
+          {videoSections.map((section) => (
+            <VideoBlock key={section.key} type={section.label} detail={section.detail as Partial<VideoDetail>} />
           ))}
         </section>
       ) : null}

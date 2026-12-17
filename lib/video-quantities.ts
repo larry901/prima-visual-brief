@@ -46,10 +46,17 @@ export function quantityFor(type: string, quantities?: VideoQuantityMap | null):
   return acceptedVideoQuantity(quantities?.[type]) ?? 1
 }
 
-/** `Listing Tour` at 1, `Listing Tour x2` above that. */
+/** `Listing Tour` at 1, `Listing Tour x2` above that. Summary label for a type, not one video. */
 export function videoTypeLabel(type: string, quantities?: VideoQuantityMap | null): string {
   const qty = quantityFor(type, quantities)
   return qty > 1 ? `${type} x${qty}` : type
+}
+
+/** `Listing Tour` when there is one video. `Listing Tour #2` when this card is one of several. */
+export function videoInstanceLabel(type: string, index: number, count: number): string {
+  if (!(count > 1)) return type
+  const number = Number.isInteger(index) && index >= 0 ? index + 1 : 1
+  return `${type} #${number}`
 }
 
 /** Two listing videos plus one intro is 3 deliverables. Types without a count add 1 each. */

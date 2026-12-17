@@ -48,6 +48,7 @@ export interface BriefRow {
   video_types: string
   /** JSON map of video type to count. Null on briefs saved before quantities; those read as 1. */
   video_quantities: string | null
+  /** JSON object keyed by video type. A value is one detail, or an array of details when each video has its own notes. */
   video_details: string
   drive_link: string | null
   asset_notes: string | null
@@ -79,6 +80,7 @@ export interface NewBriefRecord {
   video_types: string
   /** JSON map of selected video type to count. Null on briefs written before quantities existed. */
   video_quantities: string | null
+  /** JSON object keyed by video type. A value is one detail, or an array of details when each video has its own notes. */
   video_details: string
   drive_link: string | null
   asset_notes: string | null
@@ -96,6 +98,7 @@ export interface BriefUpdate {
   access_notes: string | null
   video_types: string
   video_quantities: string | null
+  /** JSON object keyed by video type. A value is one detail, or an array of details when each video has its own notes. */
   video_details: string
   drive_link: string | null
   asset_notes: string | null
@@ -216,7 +219,7 @@ export async function insertBrief(data: {
   access_notes?: string
   video_types: string[]
   video_quantities?: Record<string, number> | null
-  video_details: Record<string, VideoDetail>
+  video_details: Record<string, VideoDetail | VideoDetail[]>
   drive_link?: string
   asset_notes?: string
   file_paths: string[]
