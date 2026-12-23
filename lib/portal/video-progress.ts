@@ -12,8 +12,35 @@ export const CLIENT_STAGES = [
 
 export type ClientStage = (typeof CLIENT_STAGES)[number]
 
-/** Approved videos stay on the portal through this many Chicago calendar days, then drop off. */
-export const APPROVED_VISIBLE_DAYS = 30
+/**
+ * Calendar day that places a video in a month on the client portal.
+ * Date Shot is the shoot day. Completed Date is the fallback when Date Shot is empty.
+ */
+export function videoProgressMonthDate(shotOn: string | null, completedOn: string | null): string | null {
+  if (shotOn && isIsoDate(shotOn)) return shotOn
+  if (completedOn && isIsoDate(completedOn)) return completedOn
+  return null
+}
+
+/**
+ * Client portal list only. Staff boards keep the full history.
+ * This Chicago calendar month stays visible at every stage, including Approved.
+ * An earlier month stays only while the video is not yet Approved, so a client can still review it.
+ * A later month, or an Approved video with no month date, stays off the list.
+ */
+export function videoShownInPortalProgress(
+  stage: ClientStage,
+  shotOn: string | null,
+  completedOn: string | null,
+  today: string,
+): boolean {
+  if (!isIsoDate(today)) return false
+  const monthDate = videoProgressMonthDate(shotOn, completedOn)
+  if (monthDate && monthDate.slice(0, 7) === today.slice(0, 7)) return true
+  if (stage === 'Approved') return false
+  if (!monthDate) return true
+  return monthDate.slice(0, 7) < today.slice(0, 7)
+}
 
 const DIRECT_STAGES = new Map<string, ClientStage>([
   ['not started', 'In Queue'],
@@ -138,12 +165,6 @@ export function calendarDaysBetween(earlier: string, later: string): number {
   return Math.round((end - start) / 86_400_000)
 }
 
-/** Keep an approved video when its completed date is missing or within the window. */
-export function approvedStillVisible(completedOn: string | null, today: string): boolean {
-  if (!completedOn || !isIsoDate(completedOn) || !isIsoDate(today)) return true
-  return calendarDaysBetween(completedOn, today) <= APPROVED_VISIBLE_DAYS
-}
-
 export function progressDateLabel(iso: string | null): string | null {
   if (!iso || !isIsoDate(iso)) return null
   return formatLongDate(iso)
@@ -216,8 +237,8 @@ export function projectClientVideos(args: {
     const stored = args.stored.get(pageId) ?? null
     const resolved = resolveClientStage(page.status, stored)
     if (!resolved.stage) continue
-    if (resolved.stage === 'Approved' && !approvedStillVisible(page.completedOn, today)) continue
     if (resolved.persist) persist.push({ pageId, stage: resolved.persist })
+    if (!videoShownInPortalProgress(resolved.stage, page.shotOn, page.completedOn, today)) continue
     sortable.push({
       pageId,
       name: page.name.trim() || 'Untitled video',

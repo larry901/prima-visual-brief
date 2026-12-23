@@ -14,10 +14,11 @@ import {
 import { parseNotionPageId } from '../lib/portal/notion-id'
 import type { ClientInput } from '../lib/portal/types'
 import {
-  approvedStillVisible,
   projectClientVideos,
   resolveClientStage,
   snapshotFromNotionPage,
+  videoProgressMonthDate,
+  videoShownInPortalProgress,
   type ClientStage,
   type NotionEditSnapshot,
 } from '../lib/portal/video-progress'
@@ -182,7 +183,7 @@ describe('client-facing video stages', () => {
     assert.deepEqual(kept.persist, [])
   })
 
-  it('drops another client’s videos and approved videos older than 30 days', () => {
+  it('drops another client’s videos and approved videos from an earlier month', () => {
     const projected = projectClientVideos({
       pages: [
         snap({ name: '410 Oak Street', status: 'Uploaded', shotOn: '2026-11-02' }),
@@ -195,22 +196,37 @@ describe('client-facing video stages', () => {
         }),
         snap({
           id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd4',
-          name: 'Recent approval',
+          name: 'This month approval',
           status: 'Completed',
-          shotOn: '2026-10-20',
-          completedOn: '2026-10-13',
+          shotOn: '2026-11-04',
+          completedOn: '2026-11-10',
         }),
         snap({
           id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5',
-          name: 'Old approval',
+          name: 'Earlier approval',
           status: 'Completed',
-          shotOn: '2026-09-01',
-          completedOn: '2026-10-12',
+          shotOn: '2026-10-20',
+          completedOn: '2026-10-28',
         }),
         snap({
           id: 'ffffffff-ffff-4fff-8fff-fffffffffff6',
+          name: 'Earlier unfinished',
+          status: 'Sent for Approval',
+          shotOn: '2026-10-30',
+          completedOn: null,
+        }),
+        snap({
+          id: 'abababab-abab-4aba-8aba-abababababa7',
           name: 'Undated approval',
           status: 'Completed',
+          shotOn: null,
+          completedOn: null,
+          dueOn: null,
+        }),
+        snap({
+          id: 'acacacac-acac-4aca-8aca-acacacacaca8',
+          name: 'Undated unfinished',
+          status: 'Edit Started',
           shotOn: null,
           completedOn: null,
           dueOn: null,
@@ -222,12 +238,50 @@ describe('client-facing video stages', () => {
     })
     assert.deepEqual(
       projected.videos.map((video) => video.name),
-      ['410 Oak Street', 'Recent approval', 'Undated approval'],
+      ['410 Oak Street', 'Earlier unfinished', 'Undated unfinished', 'This month approval'],
     )
-    assert.equal(approvedStillVisible('2026-10-13', '2026-11-12'), true)
-    assert.equal(approvedStillVisible('2026-10-12', '2026-11-12'), false)
+    assert.equal(videoProgressMonthDate('2026-11-04', '2026-10-28'), '2026-11-04')
+    assert.equal(videoProgressMonthDate(null, '2026-11-10'), '2026-11-10')
+    assert.equal(videoShownInPortalProgress('Approved', '2026-11-04', '2026-11-10', '2026-11-12'), true)
+    assert.equal(videoShownInPortalProgress('Approved', '2026-10-20', '2026-10-28', '2026-11-12'), false)
+    assert.equal(videoShownInPortalProgress('Ready for Approval', '2026-10-30', null, '2026-11-12'), true)
     assert.equal(projected.videos[0].shotLabel, 'November 2, 2026')
     assert.equal(projected.videos[0].expectedLabel, 'November 16, 2026')
+  })
+
+  it('rolls the portal month on the first in America/Chicago, including approved videos from this month', () => {
+    const novemberApproved = snap({
+      name: 'November listing',
+      status: 'Completed',
+      shotOn: '2026-11-30',
+      completedOn: '2026-11-30',
+    })
+    const decemberUnfinished = snap({
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
+      name: 'December listing',
+      status: 'Edit Started',
+      shotOn: '2026-12-01',
+    })
+    const beforeMidnight = projectClientVideos({
+      pages: [novemberApproved, decemberUnfinished],
+      stored: new Map(),
+      clientPageId: CLIENT,
+      now: new Date('2026-12-01T05:30:00.000Z'),
+    })
+    assert.deepEqual(
+      beforeMidnight.videos.map((video) => video.name),
+      ['November listing'],
+    )
+    const afterMidnight = projectClientVideos({
+      pages: [novemberApproved, decemberUnfinished],
+      stored: new Map(),
+      clientPageId: CLIENT,
+      now: new Date('2026-12-01T06:00:00.000Z'),
+    })
+    assert.deepEqual(
+      afterMidnight.videos.map((video) => video.name),
+      ['December listing'],
+    )
   })
 
   it('reads formula dates and strings, and ignores a video with an unknown status', () => {
@@ -256,6 +310,7 @@ describe('client-facing video stages', () => {
     assert.equal(projected.videos[0].name, '410 Oak Street')
     assert.equal(projected.videos[0].shotLabel, 'October 28, 2026')
     assert.equal(projected.videos[0].expectedLabel, 'November 20, 2026')
+    assert.equal(projected.videos[0].stage, 'Edit Started')
 
     const loose = snapshotFromNotionPage(
       notionPage({

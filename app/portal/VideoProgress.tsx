@@ -17,8 +17,8 @@ export default function VideoProgress({ videos }: { videos: VideoProgressItem[] 
       <h2 id="video-progress-heading">Video progress</h2>
       {videos.length === 0 ? (
         <div className="portal-empty">
-          <p>Nothing in progress right now.</p>
-          <p>When a video is in the queue, its stage shows up here.</p>
+          <p>No videos for this month.</p>
+          <p>When a video from this month is in the queue, its stage shows up here.</p>
         </div>
       ) : (
         <ul className="portal-progress-list">
